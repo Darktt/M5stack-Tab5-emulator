@@ -1,0 +1,571 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tab5 · 互動模擬器</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;width:min(94%,920px);background:radial-gradient(#cbd1d5 .8px,transparent 1px) 0 0/18px 18px,#edf0f2;color:#202932;font:15px system-ui;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:24px 0}header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}b{font-size:23px;letter-spacing:-1px}small{color:#52606d}button{background:#fff;color:inherit;border:1px solid #ced4da;padding:9px 15px;border-radius:10px;cursor:pointer;font:inherit}button:hover{background:#d9f2ff}main{margin:32px 0;position:relative;padding:4% 6%;border:5px solid #fafafa;border-radius:4vw;background:linear-gradient(125deg,#24272a,#08090b 60%);box-shadow:0 3px 0 #aaa,0 7px 0 #dadada,0 30px 40px -16px #18243060,inset 0 0 0 2px #454545}main:before{content:'';position:absolute;left:2.3%;top:49%;width:1.3%;aspect-ratio:1;border-radius:100%;background:radial-gradient(#577590,#13161f 45%,black);box-shadow:0 0 0 2px #323436}main:after{content:'';position:absolute;top:-9px;right:12%;width:8%;height:5px;background:#fa6627;border-radius:4px 4px 0 0}canvas{width:100%;display:block;touch-action:none;cursor:pointer}footer{font-size:13px}label{display:flex;align-items:center;gap:8px}input{accent-color:#167084;width:110px}
+</style>
+<header><b>M5Stack Tab5 <small>／ 模擬器</small></b><div><button id="home">⌂ 首頁</button> <button id="power">⏻ 休眠</button></div></header>
+<main><canvas width="1280" height="720"></canvas></main>
+<footer><label>亮度<input type="range" min="15" value="100" oninput="c.style.filter='brightness('+this.value+'%)'"></label><small>1280 × 720　·　模擬資料　·　點選圖示開啟應用程式</small></footer>
+<script>
+const c=document.querySelector('canvas'),g=c.getContext('2d'),appNames=['水平儀','觸控板','計時器','音階'],colors=['#61efd0','#ffad79','#ffd764','#a6a4ff']
+let page=0,x=640,y=360,start=null,total=0,ctx,points=new Map()
+function box(x,y,w,h,color,r=20){g.fillStyle=color;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function txt(s,x,y,size=32,color='white'){g.fillStyle=color;g.font='500 '+size+'px system-ui';g.textAlign='center';g.fillText(s,x,y)}
+function circle(x,y,r,color){box(x-r,y-r,r*2,r*2,color,r)}
+function show(n){if(n!==5)stopLab();page=n;points.clear();power.textContent=n<0?'⏻ 喚醒':'⏻ 休眠';draw()}
+home.onclick=()=>show(0);power.onclick=()=>show(page<0?0:-1)
+function draw(){if(page===5)return;
+box(0,0,1280,720,page<0?'black':'#0d1e30',0);if(page<0)return
+let d=new Date(),time=d.toTimeString().slice(0,5)
+if(!page){
+let sky=g.createLinearGradient(0,0,0,720);['#194478','#719aba','#ffc697','#ec8071'].forEach((v,i)=>sky.addColorStop(i/3,v));box(0,0,1280,720,sky,0)
+circle(957,300,86,'#ffefbf')
+;['#987e91','#625f80','#354968','#162b46'].forEach((v,j)=>{g.beginPath();g.moveTo(0,720);for(let i=0;i<=1280;i+=4)g.lineTo(i,350+j*66+60*Math.sin(i/154+j*5)+22*Math.sin(i/52+j)+5*Math.cos(i/13));g.lineTo(1280,720);g.fillStyle=v;g.fill()})
+txt(time,314,270,158);txt(d.toLocaleDateString('zh-TW',{month:'long',day:'numeric',weekday:'long'}),314,335,35)
+box(130,486,1020,196,'#08172dda',42)
+appNames.forEach((v,i)=>{let a=265+i*250;box(a-48,507,96,96,colors[i],28);txt(['◎','✎','◷','♫'][i],a,575,58,'#142238');txt(v,a,650)})
+}else{
+txt('‹  首頁',86,54);txt(appNames[page-1],640,54)
+if(page===1){
+for(let r of [216,144,72,30]){g.strokeStyle='#638296';g.lineWidth=3;g.beginPath();g.arc(640,360,r,0,7);g.stroke()}
+box(360,359,560,2,'#638296');box(639,116,2,488,'#638296')
+circle(x,y,26,colors[0]);txt('拖曳模擬傾斜     X '+((x-640)/24).toFixed(2)+' g     Y '+((360-y)/24).toFixed(2)+' g',640,658)
+}
+if(page===2){txt('按住並滑動測試觸控',640,150,30,'#99aec1');let i=0;for(let [a,b] of points.values()){circle(a,b,50,colors[i%4]);txt('X '+Math.floor(a)+'   Y '+Math.floor(b),320+640*(i%2),660-50*Math.floor(i/2));i++}}
+if(page===3){let t=Math.floor((total+(start===null?0:performance.now()-start))/10);txt([Math.floor(t/6000),Math.floor(t/100)%60,t%100].map(n=>String(n).padStart(2,'0')).join(' : '),640,365,128);['歸零',start===null?'開始':'暫停'].forEach((v,i)=>{box(370+290*i,480,250,100,i?'#188472':'#354962');txt(v,495+290*i,542,38)})}
+if(page===4){txt('點按琴鍵播放音符',640,165);for(let i=0;i<8;i++){box(80+i*140,228,132,390,[...points.values()].some(([a])=>Math.floor((a-80)/140)===i)?colors[i%4]:'#ecf2ff');txt('CDEFGABC'[i],146+i*140,568,40,'#17334a')}}
+}
+if(!page)txt('TAB5   /   DEMO',160,54,25)
+txt((page?time+'    ':'')+'86%',1140,54,26);box(1190,32,54,24,'white',5);box(1194,36,40,16,'#219a80',3)
+}
+function touch(e){
+let r=c.getBoundingClientRect(),a=(e.clientX-r.left)*1280/r.width,b=(e.clientY-r.top)*720/r.height,down=e.type==='pointerdown'
+if(page===5)return handleTouch(e,a,b,down);if(down){c.setPointerCapture(e.pointerId);if(page<0||page&&a<190&&b<90)return show(0)
+if(!page){if(a>=140&&a<1140&&b>=486&&b<=682)show(1+Math.floor((a-140)/250));return}
+if(page===3&&b>=480&&b<=580){if(a>=370&&a<=620){total=0;start=null}else if(a>=660&&a<=910){if(start===null)start=performance.now();else{total+=performance.now()-start;start=null}}}
+}else if(!points.has(e.pointerId))return
+let key=v=>Math.floor((v-80)/140),k=key(a)
+if(page===4&&b>=228&&b<=618&&k>=0&&k<8&&(down||key(points.get(e.pointerId)[0])!==k)){
+ctx??=new AudioContext();ctx.resume();let o=ctx.createOscillator(),gain=ctx.createGain(),t=ctx.currentTime;o.frequency.value=261.63*2**([0,2,4,5,7,9,11,12][k]/12);gain.gain.setValueAtTime(.18,t);gain.gain.exponentialRampToValueAtTime(.001,t+.7);o.connect(gain).connect(ctx.destination);o.start();o.stop(t+.71)}
+points.set(e.pointerId,[a,b]);if(page===1){let f=Math.max(1,Math.hypot(a-640,b-360)/240);x=640+(a-640)/f;y=360+(b-360)/f}draw()}
+c.onpointerdown=c.onpointermove=touch;c.onpointerup=c.onpointercancel=e=>{release(e);points.delete(e.pointerId);draw()}
+draw();setInterval(()=>{if(page===3&&start!==null)draw()},32);setInterval(()=>{if(page>=0)draw()},1000)
+</script>
+<style>
+body{width:min(96%,1480px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px 22px;align-content:start;align-items:start;grid-template-areas:"head head" "code preview" "code panel";grid-template-rows:auto auto 1fr}
+header{grid-area:head}section{grid-area:preview;min-width:0}
+#workspace{grid-area:code;position:sticky;top:12px}
+#workspace,#panel{min-width:0;overflow-wrap:anywhere}
+#workspace>.row:first-child{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#workspace>.row:first-child strong{grid-column:span 2}
+#examples{grid-column:span 2;min-width:0;font:inherit;color:inherit;border:1px solid #ced4da}
+#workspace>.row:first-child button{padding:9px 1px;font-size:14px;white-space:nowrap}
+#save{color:#086757;border-color:#98cec4;background:#edf9f6}
+#fileNote:empty{display:none}
+#fileNote{overflow-wrap:anywhere}
+#panel{grid-area:panel}
+#ports .row{gap:5px}
+#ports .row button,#ports select{padding:8px;font-size:14px}
+#diagram button{min-width:0;flex-wrap:wrap}
+main{margin:14px 0 24px;border-radius:32px}
+article{background:white;padding:16px;border-radius:18px;box-shadow:0 5px 20px #21394910}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}strong{margin-right:auto}
+#source{display:flex;position:relative;isolation:isolate;overflow:hidden;border-radius:12px;background:#102133;margin:12px 0}
+#source:focus-within{outline:2px solid #318782}
+#numbers{position:relative;flex:none;background:#0b1928;color:#a7bdd0;border-right:1px solid #34465b;user-select:none}
+#numbers pre{position:absolute;top:16px;right:10px;text-align:right;margin:0;font:14px/24px Menlo,monospace}
+#marker{position:absolute;left:0;height:24px;background:rgba(255,180,190,.22);-webkit-backdrop-filter:invert(1) hue-rotate(-42deg) brightness(1.08);backdrop-filter:invert(1) hue-rotate(-42deg) brightness(1.08);pointer-events:none}
+#log.linked{cursor:pointer}
+#log button{background:transparent;display:inline;border:none;border-radius:3px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;padding:0;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px}
+#log button:hover{background:#ffdada}
+textarea{display:block;flex:1;min-width:0;outline:none;width:100%;height:clamp(265px,calc(100svh - 370px),780px);background:#102133;color:#c4ebf6;resize:vertical;border:none;border-radius:0;padding:16px;font:14px/24px Menlo,monospace;tab-size:2;margin:0}
+select{padding:8px;border-radius:8px;background:white}#run,.on{background:#087766;color:white}
+#panel{margin-top:0}#sensors{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}#sensors label{font-size:13px}#sensors input{flex:1;min-width:40px;width:40px}output{min-width:54px;text-align:right}
+#log:empty{display:none}
+#log.error{border:1.5px solid #dc3545;background:#fff0f0;color:#921c29;border-radius:12px;padding:12px 15px;line-height:1.5;overflow-wrap:anywhere;max-height:240px!important}
+#status.error{color:#b42330}
+#status{color:#086757;overflow-wrap:anywhere}details{margin-top:10px;font-size:13px;line-height:1.8}summary{cursor:pointer}
+@media(max-width:950px){
+body{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "preview" "code" "panel";grid-template-rows:auto;gap:14px;padding:14px 0;width:min(96%,740px)}
+#workspace{position:static}textarea{height:clamp(265px,46svh,520px)}
+}
+@media(max-width:560px){
+#sensors{grid-template-columns:minmax(0,1fr)}
+article{padding:12px}header b{font-size:18px}header button{padding:7px 9px;font-size:13px}
+#workspace>.row:first-child{gap:5px}
+#workspace>.row:first-child button{font-size:13px}
+textarea{padding:16px 8px;font-size:13px}
+main{border-radius:20px}
+}
+@media(max-width:340px){#workspace>.row:first-child{grid-template-columns:1fr 1fr}}
+@media(max-height:645px){#workspace{position:static}}
+</style>
+<article id="workspace"><div class="row"><strong>程式</strong><select id="examples"><option>Arduino C++</option><option>MicroPython</option></select><input hidden type="file" id="file" accept=".ino,.py"><button id="open">開啟檔案</button><button id="save">儲存</button><button id="saveAs">另存新檔</button><button id="reset">還原範例</button></div>
+<div class="row" style="margin-top:12px;font-size:13px"><strong id="filename" style="overflow-wrap:anywhere"></strong><span id="fileStatus" role="status"></span><small role="status" id="fileNote"></small></div><script type="application/octet-stream" id="savedData">__DRAFT_DATA__</script><div id="source"><div id="numbers" aria-hidden="true"><pre></pre></div><textarea aria-label="程式碼" spellcheck="false" autocapitalize="off" wrap="off"></textarea><div hidden id="marker"></div></div>
+<div class="row"><button id="run">▶ 執行</button><button id="stop">停止</button><small id="status"></small></div>
+<pre id="log" style="white-space:pre-wrap;max-height:120px;overflow:auto"></pre>
+<details><summary>操作與移植</summary>按住螢幕拖曳白點，調整加速度移動藍點，旋轉速率控制下方三條指示棒。<br>範例預設關閉 GPIO。將 INPUT_PIN 與 OUTPUT_PIN 的 -1 改成面板編號並重新執行，即可用輸入或觸控控制輸出。面板不會改寫原始碼。<br>本機執行上限 120 秒，只執行信任的程式。每種語言各保留一份草稿，顯示已自動儲存後可關閉。透過本機服務啟動時儲存在模擬器資料夾，直接開 HTML 時僅存於目前瀏覽器。「儲存」寫回本次開啟或另存的檔案。新草稿或重啟後請重新選擇位置。Safari 可透過本機服務選檔並寫回原檔；直接開 HTML 時則下載副本。自動儲存不會修改原檔。支援單點觸控、六軸 IMU、數位 GPIO 及部分繪圖 API。</details></article>
+<section></section>
+<article id="panel">
+<div class="row"><strong>IMU · 六軸</strong><small id="coord">觸控待命</small><button id="zero">恢復平放</button></div><div id="sensors"></div>
+<hr style="border:0;border-top:1px solid #ddd;margin:18px 0">
+<div class="row"><strong>虛擬 GPIO</strong><button id="add">＋ 新增腳位</button></div>
+<style>
+#map{margin-top:12px;font-size:13px;line-height:1.5}
+#map button{font-size:13px;padding:6px 9px}
+#map summary{font-size:15px;font-weight:650}
+#map nav{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}
+#diagram{display:grid;gap:4px;margin:8px 0;grid-template-columns:repeat(2,minmax(0,1fr))}
+#diagram button{display:flex;align-items:center;text-align:left;gap:6px;padding:6px;border-radius:7px;border:1px solid transparent}
+#diagram button:hover,#diagram button:focus-visible{border-color:#11609d}
+#diagram .selected{outline:2px solid #2563eb;outline-offset:-2px}
+#diagram i{font:11px monospace;opacity:.8}
+#diagram b{font:700 13px monospace;white-space:nowrap}
+#diagram small{color:inherit;font-size:11px;overflow-wrap:anywhere}
+#diagram .wired{box-shadow:inset 0 -3px #3977fb}
+.free{background:#def6eb;color:#145b46}
+.used{background:#ffe3d9;color:#893a25}
+.shared{background:#fff0c6;color:#77530d}
+.fixed{background:#e8edf2;color:#415262}
+#legend span{display:inline-block;padding:2px 6px;border-radius:5px;margin:2px 0}
+#inspect{scroll-margin:12px;padding:12px;background:#eef4fb;border-radius:10px;margin:8px 0}
+#inspect p{margin:4px 0 8px}
+#map a{color:#176288}
+@media(max-width:540px){#diagram button{flex-wrap:wrap}#diagram small{width:100%}}
+</style>
+<details id="map"><summary>Tab5 腳位圖 · 點選設定</summary>
+<nav></nav>
+<div id="legend"><span class="free">擴充 · 未見內建占用</span> <span class="shared">共用／特殊</span> <span class="used">內建占用</span> <span class="fixed">非 GPIO</span> <small>藍底線＝已加入</small></div>
+<div id="inspect"></div>
+<div id="orientation"></div><div id="diagram"></div>
+<small>依 <a href="https://docs.m5stack.com/en/core/Tab5" target="_blank" rel="noopener">官方 PinMap</a>、<a href="https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1132/C145_Pinmap_Overview.png" target="_blank" rel="noopener">V1.0 板圖</a> 與 <a href="https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1132/Tab5_Schematics_PDF.pdf" target="_blank" rel="noopener">電路圖</a>。圖示為接線用途，不偵測實際韌體或外接模組。模擬選取不會解除硬體占用。</small></details>
+<div id="ports"></div><small>可指定 0–54，編號不可重複。預設為 PORT.A 示範。實機請先確認腳位用途和接線。</small>
+</article>
+<script>
+const $=s=>document.querySelector(s),editor=$('textarea'),info=$('#status'),device=$('section')
+device.append($('main'),$('footer'))
+$('footer small').textContent='1280 × 720　·　單點觸控'
+const samples=[`#include <M5Unified.h>
+const int INPUT_PIN = -1, OUTPUT_PIN = -1;
+void setup() {
+  M5.begin();
+  if (INPUT_PIN >= 0) pinMode(INPUT_PIN, INPUT);
+  if (OUTPUT_PIN >= 0) pinMode(OUTPUT_PIN, OUTPUT);
+}
+void loop() {
+  M5.update();
+  auto &lcd = M5.Display;
+  auto t = M5.Touch.getDetail();
+  float x=0,y=0,z=1,gx=0,gy=0,gz=0;
+  M5.Imu.getAccel(&x,&y,&z);
+  M5.Imu.getGyro(&gx,&gy,&gz);
+  bool active = t.isPressed() ||
+    (INPUT_PIN >= 0 && digitalRead(INPUT_PIN));
+  if (OUTPUT_PIN >= 0) digitalWrite(OUTPUT_PIN,active);
+  int w=lcd.width(), h=lcd.height();
+  lcd.fillScreen(0);
+  lcd.fillCircle(w/2+x*w/5,h/2-y*h/6,30+10*z,0x07FF);
+  float rates[]={gx,gy,gz};
+  for(int i=0;i<3;i++){
+    int length=int(rates[i]*w/1000);
+    lcd.fillRect(w/2+(length<0?length:0),
+      h-90+24*i,abs(length)+2,12,0xFFFF);
+  }
+  if(active) lcd.fillCircle(40,40,18,0xFFFF);
+  if(t.isPressed()) lcd.fillCircle(t.x,t.y,28,0xFFFF);
+  delay(32);
+}`,`import M5
+import time
+from machine import Pin
+INPUT_PIN = -1
+OUTPUT_PIN = -1
+M5.begin()
+lcd = M5.Lcd
+inp = Pin(INPUT_PIN, Pin.IN) if INPUT_PIN >= 0 else None
+out = Pin(OUTPUT_PIN, Pin.OUT) if OUTPUT_PIN >= 0 else None
+w, h = lcd.width(), lcd.height()
+while True:
+    M5.update()
+    x, y, z = M5.Imu.getAccel()
+    rates = M5.Imu.getGyro()
+    down = M5.Touch.getCount() > 0
+    active = down or (inp is not None and inp.value())
+    if out is not None:
+        out.value(int(active))
+    lcd.fillScreen(0)
+    lcd.fillCircle(int(w/2+x*w/5), int(h/2-y*h/6),
+                   int(30+10*z), 0x00FFFF)
+    for i in range(3):
+        length = int(rates[i]*w/1000)
+        lcd.fillRect(w//2+min(length,0), h-90+24*i,
+                     abs(length)+2, 12, 0xFFFFFF)
+    if active:
+        lcd.fillCircle(40,40,18,0xFFFFFF)
+    if down:
+        lcd.fillCircle(M5.Touch.getX(), M5.Touch.getY(),
+                       28, 0xFFFFFF)
+    time.sleep_ms(32)`]
+let index=0,draft=samples.slice(),native=false,serial=0,outputs={},finger={x:0,y:0,down:false},pointer=null
+const key='__LOCAL_KEY__',local=key.length===64,axes=[],ports=new Map()
+for(let i=0;i<6;i++){
+ let label=document.createElement('label'),gyro=i>=3
+ label.innerHTML=(gyro?'角速':'加速')+'XYZ'[i%3]+'<input type="range"><output></output>'
+ $('#sensors').append(label)
+ let a=label.querySelector('input')
+ a.max=gyro?360:2;a.min=-a.max;a.step=gyro?1:.01
+ a.oninput=()=>{label.lastChild.textContent=a.value+(gyro?' °/s':' g');sendPins()}
+ axes.push(a)
+}
+$('#zero').onclick=()=>axes.forEach((a,i)=>{a.value=i===2?1:0;a.oninput()})
+function lights(){
+ for(let [n,p] of ports){
+ let v=p.input?p.v:outputs[n]
+ p.button.textContent=v===undefined?'—':v?'HIGH':'LOW'
+ p.button.classList.toggle('on',!!v);p.button.disabled=!p.input
+ }syncLevel()}
+function addPin(n,input=true){
+ if(n>54)return
+ let row=document.createElement('div')
+ row.className='row';row.style.margin='8px 0'
+ row.innerHTML='GPIO <select aria-label="GPIO 編號"></select><select aria-label="方向"><option>輸入 IN</option><option>輸出 OUT</option></select><button style="min-width:86px"></button><button>移除</button>'
+ let [num,dir,button,remove]=row.children
+ for(let i=0;i<55;i++)num.add(new Option(i,i))
+ num.value=n;dir.selectedIndex=input?0:1
+ let p={input,v:0,button,dir,remove}
+ function update(){for(let r of $('#ports').children)for(let o of r.firstElementChild.options)o.disabled=ports.has(+o.value)&&!o.selected
+ $('#add').disabled=ports.size===55;lights();sendPins();pick(chosen)}
+ num.onchange=()=>{ports.delete(n);n=+num.value;ports.set(n,p);update()}
+ dir.onchange=()=>{p.input=!dir.selectedIndex;update()}
+ button.onclick=()=>{p.v^=1;update()}
+ remove.onclick=()=>{row.remove();ports.delete(n);update()}
+ $('#ports').append(row);ports.set(n,p);update()
+}
+$('#add').onclick=()=>{let n=0;while(ports.has(n))n++;addPin(n)}
+function snapshot(){
+ let pins=Array(55).fill(-1)
+ for(let [n,p] of ports)if(p.input)pins[n]=p.v
+ return [+finger.down,finger.x,finger.y,...axes.map(a=>a.value),...pins].join(' ')
+}
+function post(path,body=''){return fetch('/'+path,{method:'POST',headers:{'X-Key':key,'X-Pins':snapshot()},body})}
+let pending=Promise.resolve()
+function sendPins(){if(!native)return;let data=snapshot(),id=serial;pending=pending.then(()=>id===serial?post('pins',data):null).catch(()=>info.textContent='輸入傳送失敗')}
+function handleTouch(e,a,b,down){
+ if(down&&pointer===null){pointer=e.pointerId;c.setPointerCapture(pointer)}
+ if(pointer!==e.pointerId)return
+ finger={x:Math.min(1279,Math.max(0,Math.floor(a))),y:Math.min(719,Math.max(0,Math.floor(b))),down:true}
+ $('#coord').textContent='X '+finger.x+'　Y '+finger.y;sendPins()
+}
+function release(e){if(pointer!==null&&(!e||pointer===e.pointerId)){pointer=null;finger.down=false;$('#coord').textContent='觸控待命';sendPins()}}
+c.onlostpointercapture=release
+window.addEventListener('blur',()=>release())
+function stopLab(msg='已停止'){serial++;if(native){native=false;post('stop').catch(()=>{})}release();outputs={};lights();info.textContent=msg}
+function rgb(n){if(index===1)return "#"+(n&16777215).toString(16).padStart(6,"0");return 'rgb('+[(n>>11)*255/31,((n>>5)&63)*255/63,(n&31)*255/31].join(',')+')'}
+const gutter=$('#numbers'),marker=$('#marker'),logBox=$('#log')
+let selectedLine=0,runSource='',lineCount=0
+function syncScroll(){
+ gutter.firstChild.style.transform='translateY(-'+editor.scrollTop+'px)'
+ const y=16+(selectedLine-1)*24-editor.scrollTop
+ marker.hidden=!selectedLine||y+24<=0||y>=editor.clientHeight
+ marker.style.top=y+'px'
+ marker.style.width=(editor.offsetLeft+editor.clientWidth)+'px'
+}
+function numbering(){
+ const count=editor.value.split('\n').length
+ if(count!==lineCount){
+  lineCount=count
+  gutter.firstChild.textContent=Array.from({length:count},(_,i)=>i+1).join('\n')
+  gutter.style.width=Math.max(48,24+String(count).length*9)+'px'
+ }
+ selectedLine=0;syncScroll()
+}
+editor.addEventListener('scroll',syncScroll)
+new ResizeObserver(syncScroll).observe(editor)
+function jump(n,col=1){
+ if(editor.value!==runSource){info.textContent='程式已修改，請重新執行';return}
+ let rows=editor.value.split('\n')
+ if(n<1||n>rows.length)return
+ const pos=rows.slice(0,n-1).reduce((v,r)=>v+r.length+1,0)+Math.min(rows[n-1].length,col-1)
+ editor.focus({preventScroll:true})
+ editor.setSelectionRange(pos,pos)
+ editor.scrollTop=Math.max(0,16+(n-.5)*24-editor.clientHeight/2)
+ editor.scrollLeft=Math.max(0,(col-1)*8.43-editor.clientWidth/2)
+ selectedLine=n;syncScroll()
+ editor.scrollIntoView({block:'nearest'})
+}
+function linkErrors(){
+ let lines=logBox.textContent.split('\n'),target=null,first=null
+ logBox.replaceChildren()
+ lines.forEach((s,i)=>{
+  const cpp=s.match(/(?:Tab5\.ino|main\.cpp):(\d+):(\d+):/),py=s.match(/File ["'](?:[^"']*\/)?main\.py["'],\s*line (\d+)/)
+  if(cpp||py){
+   let n=Number((cpp||py)[1]),col=cpp?Number(cpp[2]):1
+   if(n>0&&n<=runSource.split('\n').length){
+    const go=()=>jump(n,col)
+    if(!first)first=go
+    if(py||(!target&&/\berror:/.test(s)))target=go
+    const b=document.createElement('button')
+    b.textContent=s;b.title='跳到第 '+n+' 行'
+    b.onclick=e=>{e.stopPropagation();go()}
+    logBox.append(b)
+   }else logBox.append(s)
+  }else logBox.append(s)
+  if(i<lines.length-1)logBox.append('\n')
+ })
+ logBox.onclick=target||first
+ logBox.classList.toggle('linked',!!logBox.onclick)
+}
+let ready=false
+function resetLog(){
+ numbering();logBox.onclick=null;logBox.classList.remove('linked')
+ runSource=editor.value
+ ready=false
+ $('#log').textContent=''
+ $('#log').classList.remove('error')
+ info.classList.remove('error')
+}
+function markError(){
+ linkErrors()
+ $('#log').classList.add('error')
+ info.classList.add('error')
+ info.textContent=ready?'執行錯誤':'執行失敗'
+}
+function line(s){
+s=s.replace(/\r$/,'');if(s==='@ready'){ready=true;info.textContent='執行中';sendPins();return}
+let [k,...args]=s.split(' '),[a,b,d,e,f]=args.map(Number)
+if(k==='@b')box(0,0,1280,720,rgb(a),0)
+else if(k==='@r')box(a,b,d,e,rgb(f),0)
+else if(k==='@c')circle(a,b,d,rgb(e))
+else if(k==='@t'){g.textAlign='left';g.font='18px monospace';g.fillStyle='white';g.fillText(args.slice(2).join(' '),a,b+16)}
+else if(k==='@p'){outputs[a]=b;lights(outputs)}
+else $('#log').textContent=($('#log').textContent+s+'\n').slice(-5000)
+}
+async function launch(){
+if(!local){info.textContent='請先啟動本機服務，再從新開的網頁執行';return}
+stopLab();show(5);native=true;outputs={};resetLog()
+let id=++serial;info.textContent='準備執行…'
+try{
+let res=await post(index===0?'cpp':'py',editor.value)
+if(!res.ok)throw Error('請重新開啟本機服務')
+let buf=''
+for await(let chunk of res.body.pipeThrough(new TextDecoderStream())){
+if(id!==serial)return
+let lines=(buf+chunk).split('\n');buf=lines.pop();for(let s of lines)line(s)}
+if(id===serial){if(buf)line(buf);if(!ready||/^Exit -?[1-9]\d*$/.test(buf.trim())){if(!$('#log').textContent)line('未收到執行結果');markError()}else info.textContent='執行結束';native=false}
+}catch(e){if(id===serial){stopLab();line(String(e));markError()}}
+}
+const defaults=['Tab5.ino','main.py'],names=defaults.slice(),ext=['.ino','.py'],storageKey='tab5.drafts.v1'
+const fileStatus=$('#fileStatus')
+let saveTimer,revision=0,dirty=false
+function statusFile(s,fail=false){
+ fileStatus.textContent=s;fileStatus.style.color=fail?'#b42330':'#18695e'
+ $('#filename').textContent=names[index]
+}
+function restore(){
+ try{
+ const data=local?$('#savedData').textContent:localStorage.getItem(storageKey)
+ if(!data){statusFile('尚未修改');return}
+ const x=JSON.parse(local?new TextDecoder().decode(Uint8Array.from(atob(data),v=>v.charCodeAt(0))):data)
+ draft=x.code;names.splice(0,2,...x.names);index=x.index;$('#examples').selectedIndex=index
+ statusFile('已還原草稿')
+ }catch{statusFile('無法讀取草稿',true)}
+}
+function queueSave(){
+ clearTimeout(saveTimer);dirty=true;revision++
+ statusFile('儲存中…')
+ saveTimer=setTimeout(flush,350)
+}
+async function flush(){
+ clearTimeout(saveTimer)
+ if(!dirty)return
+ const rev=revision,body=JSON.stringify({code:draft,names,index,rev,session})
+ try{
+ if(local){
+ const r=await fetch('/draft',{method:'POST',headers:{'X-Key':key},body,keepalive:new Blob([body]).size<60000})
+ if(!r.ok)throw Error()
+ }else localStorage.setItem(storageKey,body)
+ if(rev===revision){dirty=false;statusFile('草稿已自動儲存 · '+new Date().toLocaleTimeString())}
+ }catch{if(rev===revision)statusFile('自動儲存失敗，請另存新檔',true)}
+}
+const session=Date.now()+'-'+Math.random()
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)flush()})
+window.addEventListener('pagehide',()=>{if(dirty)flush()})
+window.addEventListener('beforeunload',e=>{if(dirty){flush();e.preventDefault();e.returnValue=true}})
+const handles=[null,null],versions=[null,null],note=$('#fileNote')
+function reportFile(s){note.textContent=s}
+function canReplace(i){
+ return draft[i]===samples[i]||confirm('將取代「'+names[i]+'」目前的草稿。需要保留時，請先取消並另存新檔。是否繼續？')
+}
+async function readFile(file,h=null){
+ const i=ext.findIndex(v=>file.name.toLowerCase().endsWith(v))
+ if(i<0||file.size>100000){alert('請選擇 100 KB 以內的 .ino 或 .py 檔案。');return}
+ const source=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g,'\n')
+ if(!canReplace(i))return
+ handles[i]=h;versions[i]=file.lastModified
+ index=i;$('#examples').selectedIndex=i;draft[i]=source;names[i]=file.name;mode();queueSave()
+}
+const compat=local&&'__PY_ENGINE__'==='CPython'
+if(compat)$('#examples').options[1].textContent='Python (CPython)'
+const useService=local&&(!window.showOpenFilePicker||!window.showSaveFilePicker)
+async function serviceFile(action,data){
+ const controls=['open','save','saveAs','reset','examples','run'].map(id=>document.getElementById(id))
+ controls.forEach(el=>el.disabled=true);editor.readOnly=true
+ reportFile(action==='open'?'請選擇檔案…':'儲存中…')
+ try{
+ const res=await fetch('/file/'+action,{method:'POST',headers:{'X-Key':key},body:JSON.stringify(data)})
+ if(!res.ok)throw Error('請重新啟動本機服務 並使用新開啟的網頁。')
+ const result=await res.json()
+ if(result.error)throw Error(result.error)
+ return result
+ }catch(e){alert(e.message);return {cancel:true}}
+ finally{controls.forEach(el=>el.disabled=false);editor.readOnly=false;reportFile('')}
+}
+async function openLocal(){
+ const r=await serviceFile('open',{})
+ if(r.cancel)return
+ const i=ext.findIndex(e=>r.name.toLowerCase().endsWith(e))
+ if(i<0||!canReplace(i))return
+ index=i;handles[i]=r.handle;names[i]=r.name;draft[i]=r.source.replace(/\r\n?/g,'\n')
+ $('#examples').selectedIndex=i;mode();queueSave()
+}
+async function saveLocal(asNew){
+ const i=index,data={name:names[i],ext:ext[i],source:editor.value,handle:asNew?null:handles[i]}
+ let r=await serviceFile('save',data)
+ while(r.conflict){
+ if(!confirm('原檔已在其他地方變更或刪除。要用目前內容覆寫或重建嗎？'))return
+ data.confirmed=r.conflict;r=await serviceFile('save',data)
+ }
+ if(r.cancel)return
+ handles[i]=r.handle;names[i]=r.name;queueSave()
+ reportFile('已寫入 '+r.name+' · '+new Date().toLocaleTimeString())
+}
+$('#open').onclick=async()=>{
+ if(useService)return openLocal()
+ if(!window.showOpenFilePicker)return $('#file').click()
+ try{
+ const [h]=await window.showOpenFilePicker({types:[{description:'Tab5',accept:{'text/plain':ext}}]})
+ await readFile(await h.getFile(),h)
+ }catch(e){if(e.name!=='AbortError')alert('開啟失敗，請確認檔案權限及 UTF-8 編碼。')}
+}
+$('#file').onchange=async e=>{
+ const file=e.target.files[0];e.target.value=''
+ if(file)try{await readFile(file)}catch{alert('請確認檔案為 UTF-8 文字。')}
+}
+async function writeFile(asNew){
+ if(useService)return saveLocal(asNew)
+ const i=index,source=editor.value,blob=new Blob([source],{type:'text/plain;charset=utf-8'})
+ let name=names[i],h=asNew?null:handles[i]
+ reportFile('')
+ try{
+ if(!h&&!window.showSaveFilePicker){
+ name=prompt('瀏覽器不支援直接寫回原檔，請輸入下載副本的檔名',name)?.trim()
+ if(!name)return
+ name=name.replace(/[\\/:]/g,'_')
+ if(!name.toLowerCase().endsWith(ext[i]))name+=ext[i]
+ const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ names[i]=name;queueSave();reportFile('已要求下載副本，未覆寫原檔。');return
+ }
+ if(!h)h=await window.showSaveFilePicker({suggestedName:name,types:[{description:i?'MicroPython':'Arduino',accept:{'text/plain':[ext[i]]}}]})
+ else if((await h.getFile()).lastModified!==versions[i]&&!confirm('檔案已在其他地方修改，仍要覆寫嗎？'))return
+ const stream=await h.createWritable()
+ await stream.write(blob);await stream.close()
+ handles[i]=h;names[i]=h.name;versions[i]=(await h.getFile()).lastModified
+ queueSave();reportFile('已寫入 '+h.name+' · '+new Date().toLocaleTimeString())
+ }catch(e){if(e.name!=='AbortError')alert('無法寫入檔案，請確認權限或使用「另存新檔」。')}
+}
+$('#save').onclick=()=>writeFile(false)
+$('#saveAs').onclick=()=>writeFile(true)
+function mode(){reportFile('')
+ stopLab(local?(index===1&&compat?'未找到 MicroPython，使用 CPython 相容模式':'按執行開始'):'Windows 用 Start.bat，Linux 用 sh Start.sh，macOS 用 Start.command')
+ editor.value=draft[index];editor.scrollTop=editor.scrollLeft=0;resetLog()
+ show(5);box(0,0,1280,720,'#102133',0)
+ txt($('#examples').selectedOptions[0].text,640,338,62,'#61efd0')
+ txt(local?'按「執行」測試觸控與 IMU':'請使用本機啟動器',640,420,36)
+}
+editor.oninput=()=>{reportFile('');draft[index]=editor.value;numbering();queueSave()}
+$('#examples').onchange=e=>{index=e.target.selectedIndex;mode();queueSave()}
+$('#reset').onclick=()=>{if(!canReplace(index))return;handles[index]=null;versions[index]=null;draft[index]=samples[index];names[index]=defaults[index];mode();queueSave()}
+$('#run').onclick=launch;$('#stop').onclick=()=>stopLab()
+const uses=[
+'側排擴充','側排擴充','一般 GPIO','一般 GPIO','一般 GPIO','SPI SCK','PC_TX / 模組','PC_RX',
+'C6 SDIO D3','C6 SDIO D2','C6 SDIO D1','C6 SDIO D0','C6 SDIO CLK','C6 SDIO CMD','C6 IO2','C6 RESET',
+'一般 GPIO','PB_IN','SPI MOSI','SPI MISO','RS485 TX','RS485 RX','LCD 背光','觸控中斷','USB D−','USB D+',
+'I²S 音訊輸出','I²S SCLK','I²S 麥克風輸入','I²S LRCK','I²S MCLK','內部 I²C SDA','內部 I²C SCL','模組 SPI CS','RS485 DIR','BOOT 啟動','相機 MCLK','UART0 TX','UART0 RX',
+'SD D0 / MISO','SD D1','SD D2','SD D3 / CS','SD CLK','SD CMD / MOSI','一般 GPIO','模組 GPIO','一般 GPIO','一般 GPIO','側排擴充','側排擴充','一般 GPIO','PB_OUT','PORT.A · 黃','PORT.A · 白']
+const fixed={GND:'接地',HVIN:'外部電源輸入','3V3':'3.3 V 電源','5V':'5 V 電源',BAT:'電池電源',RST:'重置 EN','485A':'RS485 差動 A','485B':'RS485 差動 B',SYS5V:'系統 5 V',EXT5V:'擴充 5 V'}
+const layouts=[
+['M5-Bus','底視圖 · 左側奇數、右側偶數，左上為第 1 腳',2,['GND',16,'GND',17,'GND','RST',18,45,19,52,5,'3V3',38,37,7,6,31,32,3,4,2,48,47,35,'HVIN',51,'HVIN','5V','HVIN','BAT']],
+['PORT.A','依板圖由上至下 · 白、黃、紅、黑',1,[54,53,'EXT5V','GND']],
+['ExtPort1','板圖下緣 · 左側為 HVIN，右側靠 LINE',5,['HVIN','GND','3V3',1,50,'GND','GND','EXT5V',0,49]],
+['ExtPort2','板圖左側 · 由上至下，485A/B 經收發器接 G20、G21、G34',1,['GND','HVIN','485A','485B',31,32]],
+['COM.X','板圖方向 · 中間留空處為模組區',2,[null,'SYS5V',46,'3V3',6,'GND',null,null,31,5,32,18,33,19]],
+['全部 GPIO','ESP32-P4 · 按編號排列，並非實體接頭順序',2,Array.from({length:55},(_,i)=>i)]]
+const nav=$('#map nav'),grid=$('#diagram'),inspect=$('#inspect')
+let tabIndex=0,chosen=53
+function category(n){
+ if(typeof n!=='number')return 'fixed'
+ if([6,31,32,35,37,38].includes(n))return 'shared'
+ return (n>=8&&n<=15||n>=20&&n<=30||[34,36].includes(n)||n>=39&&n<=44)?'used':'free'
+}
+const statusNames={fixed:'非 GPIO',used:'內建硬體占用',shared:'共用／特殊用途',free:'擴充腳位，官方圖未標示內建占用'}
+function describe(n){
+ let names=layouts.slice(0,5).filter(l=>l[3].includes(n)).map(l=>l[0])
+ let extra=([31,32].includes(n)?'共用觸控、IMU、RTC、電流監測、音訊、相機和 I/O 擴充器，請保留 I²C 功能。':n===35?'開機取樣腳，外部電位可能改變啟動模式。':[37,38].includes(n)?'UART0 可供主控台使用。':n===6?'M5-Bus 與 COM.X 共線。':n>=39&&n<=44?'連到 microSD 卡槽。':'')
+ if(n>=34&&n<=38)extra+=' ESP32-P4 復位取樣腳，請注意開機電位。'
+ return (names.length?names.join(' / '):'板內訊號')+'　'+extra
+}
+function pick(n){
+ chosen=n
+ let isPin=typeof n==='number',cat=category(n)
+ inspect.replaceChildren()
+ let title=document.createElement('strong'),desc=document.createElement('p')
+ title.textContent=(isPin?'G'+n:n)+' · '+(isPin?uses[n]:fixed[n])+' ｜ '+statusNames[cat]
+ desc.textContent=isPin?describe(n):'此端子不可設定為數位 GPIO。'
+ inspect.append(title,desc)
+ if(isPin){
+  let row=document.createElement('div');row.className='row'
+  for(let input of [true,false]){
+   let btn=document.createElement('button')
+   btn.textContent=input?'設為輸入 IN':'設為輸出 OUT'
+   btn.classList.toggle('on',ports.get(n)?.input===input)
+   btn.onclick=()=>{if(!ports.has(n))addPin(n,input);else{let p=ports.get(n);p.dir.selectedIndex=input?0:1;p.dir.onchange()}}
+   row.append(btn)
+  }
+  if(ports.has(n)){
+   let toggle=document.createElement('button');toggle.id='maplevel';toggle.disabled=!ports.get(n).input
+   toggle.onclick=()=>ports.get(n).button.click()
+   let del=document.createElement('button');del.textContent='移除';del.onclick=()=>ports.get(n).remove.click()
+   row.append(toggle,del)
+  }
+  inspect.append(row)
+ }
+ for(let btn of grid.querySelectorAll('button')){
+  btn.classList.toggle('wired',ports.has(btn.pin))
+  btn.classList.toggle('selected',btn.pin===n)
+ }
+ syncLevel()
+}
+function syncLevel(){
+ const el=$('#maplevel')
+ if(el&&ports.has(chosen))el.textContent=ports.get(chosen).button.textContent
+}
+function drawMap(i){
+ tabIndex=i
+ let [,label,cols,list]=layouts[i]
+ Array.from(nav.children).forEach((b,j)=>b.classList.toggle('on',i===j))
+ $('#orientation').textContent=label
+ grid.replaceChildren();grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))'
+ list.forEach((n,j)=>{
+  if(n===null){grid.append(document.createElement('span'));return}
+  let b=document.createElement('button'),gpio=typeof n==='number'
+  b.pin=n;b.className=category(n)
+  b.innerHTML=(i===0?'<i>'+String(j+1).padStart(2,'0')+'</i>':'')+'<b>'+(gpio?'G'+n:n)+'</b><small>'+(gpio?uses[n]:fixed[n])+'</small>'
+  if(cols===5)b.style.display='grid'
+  b.title=statusNames[b.className]+(gpio?' · '+describe(n):'')
+  b.setAttribute('aria-label',b.innerText+' '+b.title)
+  b.onclick=()=>{pick(n);inspect.scrollIntoView({block:'nearest'})};grid.append(b)
+ })
+ pick(list.includes(chosen)?chosen:list.find(n=>typeof n==='number'))
+}
+layouts.forEach(([label],i)=>{let b=document.createElement('button');b.textContent=label;b.onclick=()=>drawMap(i);nav.append(b)})
+drawMap(0)
+$('#zero').click();addPin(53);addPin(54,false);restore();mode()
+</script></html>

@@ -1,0 +1,25 @@
+# Tab5 editor drafts
+/.tab5-drafts.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local build products
+*.o
+*.obj
+*.exe
+*.out
+
+# OS and editor metadata
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*.swp
+*~
+
+# Locally generated distribution
+/Tab5-emulator.zip

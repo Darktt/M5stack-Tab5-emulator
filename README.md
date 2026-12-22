@@ -1,0 +1,52 @@
+# M5Stack Tab5 網頁模擬器
+
+在瀏覽器編輯 Arduino C++ 或 MicroPython 程式，透過本機服務預覽畫面、模擬單點觸控、六軸 IMU 和數位 GPIO。模擬器只實作部分 Tab5 API，未完整模擬 ESP32-P4。Windows 和 Linux 尚未在原生系統完成測試。
+
+> **只執行可信任的程式。** 程式會以目前帳號的權限執行，可以存取本機檔案與網路。請勿將服務公開到網際網路。
+
+## 快速開始
+
+將完整資料夾解壓縮到可寫入的位置。首次安裝需要網路，請以一般使用者執行安裝器，依照系統提示確認授權。
+
+| 作業系統 | 首次安裝 | 日常啟動 |
+| --- | --- | --- |
+| macOS | 雙擊 `Install.command` | 雙擊 `Start.command` |
+| Windows 10 / 11 x64 | 雙擊 `Install.bat` | 雙擊 `Start.bat` |
+| Linux 桌面 | `sh Install.sh` | `sh Start.sh` |
+
+看到 `Tab5 dependency checks passed.` 表示環境檢查通過。啟動後若瀏覽器沒有自動開啟，請複製終端機顯示的完整網址，包含連接埠。使用期間保持終端機開啟，結束時按 **Ctrl+C**。
+
+## 各平台安裝注意事項
+
+### macOS
+
+若缺少 Apple Command Line Tools，請在系統視窗確認安裝並等候完成。安裝器會用 [Homebrew](https://docs.brew.sh/Installation) 補齊 Python 或 MicroPython，必要時先啟動 Homebrew 官方安裝程序。
+
+若解壓後失去執行權限，請在模擬器資料夾中執行 `zsh Install.command` 或 `zsh Start.command`。
+
+### Windows
+
+- 需要 [WinGet](https://learn.microsoft.com/windows/package-manager/winget/)，可透過 Microsoft Store 的「應用程式安裝程式」取得。
+- 缺少 Python 或 Tk 時，安裝器會嘗試安裝 Python 3.13。若現有 Python 缺少 Tk，請在 Python 安裝程式選擇 **Modify**，加入 Tcl/Tk。
+- 缺少編譯器時使用 [MSYS2](https://www.msys2.org/) 的 UCRT64 GCC，預設位置為 `C:\msys64`。若安裝在其他位置，請將對應的 `ucrt64\bin` 加入 `PATH`。套件庫過舊時請先在 MSYS2 內完成更新。
+- [Windows 版 MicroPython](https://github.com/micropython/micropython/tree/master/ports/windows) 仍屬實驗性，安裝器預設採用 CPython 相容模式。已有 MicroPython 時可將它加入 `PATH`。
+
+### Linux
+
+支援使用 apt、dnf 或 pacman 的桌面環境。請在模擬器資料夾內開啟終端機。安裝需要 sudo 或套件管理權限，系統套件庫須提供 Python 3.10 以上版本。Arch 使用者請先確認套件庫已同步。
+
+安裝器會補齊 Python、Tk 和 C++ 編譯器。若套件庫提供 `micropython`，也會一併安裝。
+
+## 執行環境與檢查
+
+- **C++** 需要支援 C++17 的 `g++` 或 `clang++`。可用環境變數 `CXX` 指定編譯器完整路徑。Windows 建議使用 MinGW-w64 g++，目前不支援 `cl.exe`。
+- **MicroPython** 預設從 `PATH` 尋找 `micropython`，也可用 `MICROPYTHON` 指定執行檔。若選單顯示 **Python (CPython)**，代表使用 Python 3 搭配部分時間函式和模擬硬體 API，語法、函式庫與時序可能和實機不同。
+- **選檔視窗** 優先使用瀏覽器的直接檔案存取功能。Windows 和 Linux 的系統選檔視窗需要桌面環境與 tkinter，可執行 `python -m tkinter` 或 `python3 -m tkinter` 檢查。
+
+若要重新檢查環境，請執行 `python3 check_setup.py`，Windows 可用 `py -3 check_setup.py`。檢查會編譯並執行簡短的 C++ 程式、測試模擬器模組及確認選檔元件是否存在，不會安裝套件。
+
+## 草稿與分享
+
+每種語言各保留一份草稿。重新整理後可恢復草稿，若要繼續寫回原檔，請重新開啟該檔案。
+
+`.tab5-drafts.json` 包含私人程式碼，已列入 `.gitignore`。手動壓縮資料夾時仍須排除此檔。若它已被 Git 追蹤，新增忽略規則不會自動移除既有紀錄。
