@@ -82,6 +82,21 @@ flowchart TD
 - 自動儲存只更新草稿。重新整理後若要寫回原檔，需重新選定位置。直接開啟 HTML 且瀏覽器不支援直接寫入時，只能下載副本。
 - `.tab5-drafts.json` 已列入 [Git 忽略規則](.gitignore)。測試在獨立暫存目錄中執行，不讀取個人草稿。
 
+## 應用程式網頁
+
+```mermaid
+flowchart TD
+    Browser["瀏覽器表單"] -->|GET / 或 POST /save| Route["應用程式自訂路由"]
+    Route --> Cpp["Arduino WebServer 回呼"]
+    Route --> Py["MicroPython socket 處理函式"]
+    Cpp --> Preferences["Preferences 模擬檔"]
+    Py --> File["應用程式 JSON"]
+    Cpp --> Screen["模擬螢幕"]
+    Py --> Screen
+```
+
+[範例與介面說明](APP_WEB.md) · 網頁服務與程式一起啟停，應用資料與編輯器草稿分開保存。
+
 ## 安裝與測試
 
 ```mermaid

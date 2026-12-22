@@ -23,3 +23,6 @@ Desktop.ini
 
 # Locally generated distribution
 /Tab5-emulator.zip
+
+# Private application data (may contain API keys)
+/.tab5-apps/

@@ -1,5 +1,5 @@
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import base64,json,sys,time
+import base64,json,sys,time,re,socket
 import subprocess as sp, tempfile, secrets, threading, shutil, os, signal, webbrowser
 from pathlib import Path
 root=Path(__file__).resolve().parent
@@ -90,7 +90,13 @@ class Handler(BaseHTTPRequestHandler):
   self.send_header('X-Frame-Options','DENY')
   self.end_headers()
  def do_GET(self):
-  if self.path!='/' or self.headers.get('Host')!=host:return self.send_error(404)
+  if self.headers.get('Host')!=host:return self.send_error(404)
+  if self.path in ('/examples/cpp','/examples/py'):
+   filename='AppSettings.ino' if self.path.endswith('cpp') else 'main.py'
+   self.headers_for()
+   self.wfile.write((root/'examples'/'AppSettings'/filename).read_bytes())
+   return
+  if self.path!='/':return self.send_error(404)
   data=base64.b64encode(draft.read_bytes()) if draft.is_file() else b''
   self.headers_for('text/html')
   self.wfile.write((root/'Tab5.html').read_bytes().replace(b'__LOCAL_KEY__',token.encode()).replace(b'__DRAFT_DATA__',data).replace(b'__PY_ENGINE__',b'MicroPython' if micro else b'CPython'))
@@ -141,9 +147,25 @@ class Handler(BaseHTTPRequestHandler):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)
    for f in ['M5Unified.h','machine.py','M5.py']:shutil.copy(root/f,p)
+   env=os.environ.copy()
+   marker=re.match(r'\s*(?://|#)\s*tab5-app:\s*([A-Za-z0-9_-]{1,48})[ \t]*\r?$',code,re.M)
+   app_id=marker[1] if marker else hashlib.sha256(code.encode()).hexdigest()[:24]
+   data_dir=root/'.tab5-apps'/self.path[1:]/('app-'+app_id)
+   if marker or 'Preferences.h' in code or 'TAB5_APP_DIR' in code:
+    try:data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
+    except OSError:return self.wfile.write('無法建立應用程式資料夾'.encode())
+    env['TAB5_APP_DIR']=str(data_dir)
+   bridge=None
+   if self.path=='/py':
+    with socket.socket() as sock:
+     sock.bind(('127.0.0.1',0))
+     web_port=sock.getsockname()[1]
+    env['TAB5_WEB_PORT']=str(web_port)
    initial=self.headers.get('X-Pins','0 0')
    (p/'pins').write_text(initial if valid(initial) else '0 0 0 0 0 1 0 0 0 '+'-1 '*55)
    if self.path=='/cpp':
+    for filename in ('WebServer.h','Preferences.h'):
+     if (root/filename).is_file():shutil.copy(root/filename,p)
     if not compiler:return self.wfile.write('找不到 C++17 編譯器。請安裝 g++ 或 clang++ 並加入 PATH。'.encode())
     exe='app.exe' if windows else 'app'
     (p/'main.cpp').write_text('#include <M5Unified.h>\n#line 1 "Tab5.ino"\n'+code+'\nint main(){setbuf(stdout,nullptr);setup();for(;;){loop();delay(1);}}',encoding='utf-8')
@@ -161,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
    with lock:
     if current!=generation:return
     kill()
-    try:proc=sp.Popen(cmd,cwd=d,stdout=sp.PIPE,stderr=sp.STDOUT,start_new_session=not windows,stdin=sp.DEVNULL)
+    try:proc=sp.Popen(cmd,cwd=d,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,start_new_session=not windows,stdin=sp.DEVNULL)
     except OSError as e:return self.wfile.write(str(e).encode())
     job=(proc,p)
    def finish():
@@ -172,10 +194,20 @@ class Handler(BaseHTTPRequestHandler):
     self.wfile.write(b'@ready\n')
     for i,line in enumerate(iter(lambda:proc.stdout.readline(4096),b'')):
      if i>=100000:break
+     if line.strip()==b'@web':
+      if self.path=='/cpp' and not bridge:
+       from app_web import start_bridge
+       bridge=start_bridge(p)
+       web_port=bridge.server_port
+      line=('@app-url %d\n'%web_port).encode()
      self.wfile.write(line.replace(b'\r\n',b'\n'))
    except OSError:pass
    finally:
     timer.cancel();finish();proc.wait()
+    if bridge:
+     bridge.done.set()
+     bridge.shutdown()
+     bridge.server_close()
     if proc.returncode and proc.returncode>0:self.wfile.write(('Exit '+str(proc.returncode)).encode())
 srv=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 host='127.0.0.1:'+str(srv.server_port)

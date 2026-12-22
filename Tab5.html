@@ -101,9 +101,10 @@ main{border-radius:20px}
 </style>
 <article id="workspace"><div class="row"><strong>程式</strong><select id="examples"><option>Arduino C++</option><option>MicroPython</option></select><input hidden type="file" id="file" accept=".ino,.py"><button id="open">開啟檔案</button><button id="save">儲存</button><button id="saveAs">另存新檔</button><button id="reset">還原範例</button></div>
 <div class="row" style="margin-top:12px;font-size:13px"><strong id="filename" style="overflow-wrap:anywhere"></strong><span id="fileStatus" role="status"></span><small role="status" id="fileNote"></small></div><script type="application/octet-stream" id="savedData">__DRAFT_DATA__</script><div id="source"><div id="numbers" aria-hidden="true"><pre></pre></div><textarea aria-label="程式碼" spellcheck="false" autocapitalize="off" wrap="off"></textarea><div hidden id="marker"></div></div>
+<div class="row" style="margin-bottom:10px"><button id="appExample">載入網頁範例</button><a id="appUrl" hidden target="_blank" rel="noopener noreferrer" style="color:#086757;font-weight:600">開啟應用網頁 ↗</a></div>
 <div class="row"><button id="run">▶ 執行</button><button id="stop">停止</button><small id="status"></small></div>
 <pre id="log" style="white-space:pre-wrap;max-height:120px;overflow:auto"></pre>
-<details><summary>操作與移植</summary>按住螢幕拖曳白點，調整加速度移動藍點，旋轉速率控制下方三條指示棒。<br>範例預設關閉 GPIO。將 INPUT_PIN 與 OUTPUT_PIN 的 -1 改成面板編號並重新執行，即可用輸入或觸控控制輸出。面板不會改寫原始碼。<br>本機執行上限 120 秒，只執行信任的程式。每種語言各保留一份草稿，顯示已自動儲存後可關閉。透過本機服務啟動時儲存在模擬器資料夾，直接開 HTML 時僅存於目前瀏覽器。「儲存」寫回本次開啟或另存的檔案。新草稿或重啟後請重新選擇位置。Safari 可透過本機服務選檔並寫回原檔；直接開 HTML 時則下載副本。自動儲存不會修改原檔。支援單點觸控、六軸 IMU、數位 GPIO 及部分繪圖 API。</details></article>
+<details><summary>操作與移植</summary>按「載入網頁範例」後執行，等候「開啟應用網頁」出現。網頁只在程式執行期間有效。應用 ID 由首行 tab5-app 註解指定，請為不同程式設定不同 ID。範例以明文保存，請只使用測試金鑰。<br>按住螢幕拖曳白點，調整加速度移動藍點，旋轉速率控制下方三條指示棒。<br>範例預設關閉 GPIO。將 INPUT_PIN 與 OUTPUT_PIN 的 -1 改成面板編號並重新執行，即可用輸入或觸控控制輸出。面板不會改寫原始碼。<br>本機執行上限 120 秒，只執行信任的程式。每種語言各保留一份草稿，顯示已自動儲存後可關閉。透過本機服務啟動時儲存在模擬器資料夾，直接開 HTML 時僅存於目前瀏覽器。「儲存」寫回本次開啟或另存的檔案。新草稿或重啟後請重新選擇位置。Safari 可透過本機服務選檔並寫回原檔；直接開 HTML 時則下載副本。自動儲存不會修改原檔。支援單點觸控、六軸 IMU、數位 GPIO 及部分繪圖 API。</details></article>
 <section></section>
 <article id="panel">
 <div class="row"><strong>IMU · 六軸</strong><small id="coord">觸控待命</small><button id="zero">恢復平放</button></div><div id="sensors"></div>
@@ -257,7 +258,7 @@ function handleTouch(e,a,b,down){
 function release(e){if(pointer!==null&&(!e||pointer===e.pointerId)){pointer=null;finger.down=false;$('#coord').textContent='觸控待命';sendPins()}}
 c.onlostpointercapture=release
 window.addEventListener('blur',()=>release())
-function stopLab(msg='已停止'){serial++;if(native){native=false;post('stop').catch(()=>{})}release();outputs={};lights();info.textContent=msg}
+function stopLab(msg='已停止'){clearAppLink();serial++;if(native){native=false;post('stop').catch(()=>{})}release();outputs={};lights();info.textContent=msg}
 function rgb(n){if(index===1)return "#"+(n&16777215).toString(16).padStart(6,"0");return 'rgb('+[(n>>11)*255/31,((n>>5)&63)*255/63,(n&31)*255/31].join(',')+')'}
 const gutter=$('#numbers'),marker=$('#marker'),logBox=$('#log')
 let selectedLine=0,runSource='',lineCount=0
@@ -328,7 +329,16 @@ function markError(){
  info.classList.add('error')
  info.textContent=ready?'執行錯誤':'執行失敗'
 }
+function clearAppLink(){
+ $('#appUrl').hidden=true;$('#appUrl').removeAttribute('href')
+}
 function line(s){
+ const app=s.trim().match(/^@app-url (\d{1,5})$/)
+ if(app&&Number(app[1])>0&&Number(app[1])<65536){
+  $('#appUrl').href='http://127.0.0.1:'+app[1]+'/'
+  $('#appUrl').hidden=false
+  return
+ }
 s=s.replace(/\r$/,'');if(s==='@ready'){ready=true;info.textContent='執行中';sendPins();return}
 let [k,...args]=s.split(' '),[a,b,d,e,f]=args.map(Number)
 if(k==='@b')box(0,0,1280,720,rgb(a),0)
@@ -349,7 +359,7 @@ let buf=''
 for await(let chunk of res.body.pipeThrough(new TextDecoderStream())){
 if(id!==serial)return
 let lines=(buf+chunk).split('\n');buf=lines.pop();for(let s of lines)line(s)}
-if(id===serial){if(buf)line(buf);if(!ready||/^Exit -?[1-9]\d*$/.test(buf.trim())){if(!$('#log').textContent)line('未收到執行結果');markError()}else info.textContent='執行結束';native=false}
+if(id===serial){if(buf)line(buf);clearAppLink();if(!ready||/^Exit -?[1-9]\d*$/.test(buf.trim())){if(!$('#log').textContent)line('未收到執行結果');markError()}else info.textContent='執行結束';native=false}
 }catch(e){if(id===serial){stopLab();line(String(e));markError()}}
 }
 const defaults=['Tab5.ino','main.py'],names=defaults.slice(),ext=['.ino','.py'],storageKey='tab5.drafts.v1'
@@ -483,6 +493,18 @@ function mode(){reportFile('')
 editor.oninput=()=>{reportFile('');draft[index]=editor.value;numbering();queueSave()}
 $('#examples').onchange=e=>{index=e.target.selectedIndex;mode();queueSave()}
 $('#reset').onclick=()=>{if(!canReplace(index))return;handles[index]=null;versions[index]=null;draft[index]=samples[index];names[index]=defaults[index];mode();queueSave()}
+$('#appExample').onclick=async()=>{
+ if(!local){info.textContent='請先啟動本機服務';return}
+ const i=index
+ try{
+  const res=await fetch(i===0?'/examples/cpp':'/examples/py')
+  if(!res.ok)throw Error()
+  const source=await res.text()
+  if(index!==i||!canReplace(i))return
+  handles[i]=null;versions[i]=null;draft[i]=source;names[i]=i===0?'AppSettings.ino':'main.py'
+  mode();queueSave()
+ }catch{info.textContent='範例載入失敗，請重新啟動服務'}
+}
 $('#run').onclick=launch;$('#stop').onclick=()=>stopLab()
 const uses=[
 '側排擴充','側排擴充','一般 GPIO','一般 GPIO','一般 GPIO','SPI SCK','PC_TX / 模組','PC_RX',
