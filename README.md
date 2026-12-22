@@ -6,7 +6,14 @@
 
 ## 快速開始
 
-將完整資料夾解壓縮到可寫入的位置。首次安裝需要網路，請以一般使用者執行安裝器，依照系統提示確認授權。
+安裝 [Git](https://git-scm.com/downloads) 後，在可寫入的目錄開啟終端機，從 GitHub 複製儲存庫。
+
+```sh
+git clone https://github.com/Darktt/M5stack-Tab5-emulator.git
+cd M5stack-Tab5-emulator
+```
+
+首次安裝需要網路，請以一般使用者執行安裝器，依照系統提示確認授權。
 
 | 作業系統 | 首次安裝 | 日常啟動 |
 | --- | --- | --- |
@@ -21,8 +28,6 @@
 ### macOS
 
 若缺少 Apple Command Line Tools，請在系統視窗確認安裝並等候完成。安裝器會用 [Homebrew](https://docs.brew.sh/Installation) 補齊 Python 或 MicroPython，必要時先啟動 Homebrew 官方安裝程序。
-
-若解壓後失去執行權限，請在模擬器資料夾中執行 `zsh Install.command` 或 `zsh Start.command`。
 
 ### Windows
 
@@ -45,8 +50,8 @@
 
 若要重新檢查環境，請執行 `python3 check_setup.py`，Windows 可用 `py -3 check_setup.py`。檢查會編譯並執行簡短的 C++ 程式、測試模擬器模組及確認選檔元件是否存在，不會安裝套件。
 
-## 草稿與分享
+## 草稿與版本控制
 
 每種語言各保留一份草稿。重新整理後可恢復草稿，若要繼續寫回原檔，請重新開啟該檔案。
 
-`.tab5-drafts.json` 包含私人程式碼，已列入 `.gitignore`。手動壓縮資料夾時仍須排除此檔。若它已被 Git 追蹤，新增忽略規則不會自動移除既有紀錄。
+`.tab5-drafts.json` 包含私人程式碼，已列入 `.gitignore`。若它已被 Git 追蹤，新增忽略規則不會自動移除既有紀錄。
