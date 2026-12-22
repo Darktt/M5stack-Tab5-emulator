@@ -26,7 +26,9 @@ flowchart TD
     Stream -->|執行失敗| Error
     Error -->|點選含行號的訊息| Editor
     Manager --> Snapshot["執行狀態與硬體快照"]
-    Snapshot -->|選用的本機唯讀連線| MCP["MCP 轉接器"]
+    Editor -->|管理授權及撤銷| Access["各連線的唯讀權限"]
+    Snapshot --> Access
+    Access -->|核對工作階段與用量| MCP["MCP 轉接器"]
     MCP -->|stdio| AI["AI 用戶端"]
 ```
 
@@ -78,7 +80,7 @@ flowchart TD
     Local --> Editor
     Editor -->|自動儲存| Draft["每種語言各一份草稿"]
     Draft -->|POST /draft| Compare{"草稿版本一致？"}
-    Compare -->|是| Disk[".tab5-drafts.json"]
+    Compare -->|是| Disk["個人或暫存工作階段的草稿"]
     Compare -->|否| Conflict["保留本頁修改並比較版本"]
     Disk -->|SSE 版本通知| Other["其他分頁"]
     Other -->|沒有未儲存修改時| Refresh["讀取新草稿"]

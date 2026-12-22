@@ -3,20 +3,19 @@ import base64
 import json
 import os
 import secrets
+import signal
 import webbrowser
 from contextlib import nullcontext
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from emulator.core.control import publish_session
+from emulator.core.http import LimitedServer
 from emulator.project.drafts import Drafts
 from emulator.project.files import file_lock, file_op
 from emulator.runtime.manager import RuntimeManager, compiler, micro
 
 root = Path(__file__).resolve().parent
-runtime = RuntimeManager(root)
-drafts = Drafts(root / ".tab5-drafts.json", runtime.events)
-token = secrets.token_hex(32)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -51,6 +50,8 @@ class Handler(BaseHTTPRequestHandler):
             (root / "Tab5.html")
             .read_bytes()
             .replace(b"__LOCAL_KEY__", token.encode())
+            .replace(b"__WORKSPACE_MODE__", runtime.workspace.mode.encode())
+            .replace(b"__MCP_ENABLED__", b"yes" if access else b"no")
             .replace(b"__DRAFT_DATA__", data)
             .replace(b"__CODE_REVISION__", str(revision).encode())
             .replace(b"__PY_ENGINE__", b"MicroPython" if micro else b"CPython")
@@ -92,8 +93,28 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("X-Key") != token
         ):
             return self.send_error(403)
-        n = int(self.headers.get("Content-Length", 0))
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return self.send_error(400)
+        if self.path == "/mcp/access":
+            if access is None:
+                return self.send_error(404)
+            if not 0 < n <= 1024:
+                return self.send_error(413)
+            try:
+                x = json.loads(self.rfile.read(n))
+                if not isinstance(x, dict):
+                    raise TypeError
+                data = access.manage(x["action"], x.get("client_id"))
+            except (TypeError, ValueError, KeyError):
+                return self.send_error(400)
+            except OSError:
+                return self.send_error(409)
+            return self.respond(data)
         if self.path in ("/file/open", "/file/save"):
+            if runtime.workspace.mode != "personal":
+                return self.send_error(403)
             if not 0 < n <= 700000:
                 return self.send_error(413)
             try:
@@ -124,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 return self.send_error(500)
             return self.respond({"code_revision": revision}, 200 if ok else 409)
-        if not 0 <= n <= 100000:
+        if not 0 <= n <= runtime.limits.source_bytes:
             return self.send_error(413)
         try:
             code = self.rfile.read(n).decode()
@@ -156,24 +177,47 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global host, url
+    global host, url, runtime, drafts, access, token
+    token = secrets.token_hex(32)
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--mcp-readonly", action="store_true", help="開啟選用的本機唯讀狀態介面"
     )
-    args = parser.parse_args()
-    control = (
-        publish_session(runtime, root / ".tab5-mcp.json")
-        if args.mcp_readonly
-        else nullcontext()
+    parser.add_argument(
+        "--temporary",
+        action="store_true",
+        help="為手動測試建立暫存草稿和獨立應用資料，結束即清除",
     )
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as srv, control:
+    args = parser.parse_args()
+    if os.name == "posix":
+
+        def shutdown(signum, frame):
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, shutdown)
+    runtime = RuntimeManager(root, mode="temporary" if args.temporary else "personal")
+    drafts = Drafts(runtime.workspace.data / ".tab5-drafts.json", runtime.events)
+    descriptor = root / (
+        f".tab5-mcp-{runtime.state.session_id}.json"
+        if args.temporary
+        else ".tab5-mcp.json"
+    )
+    control = (
+        publish_session(runtime, descriptor) if args.mcp_readonly else nullcontext()
+    )
+    with (
+        runtime,
+        LimitedServer(("127.0.0.1", 0), Handler, limit=24) as srv,
+        control as access,
+    ):
         host = "127.0.0.1:" + str(srv.server_port)
         url = "http://" + host
         print("C++:", compiler or "not found")
         print("Python:", micro or "CPython compatibility mode")
         if args.mcp_readonly:
-            print("已啟用 MCP 唯讀連線，按 Ctrl+C 關閉服務。")
+            print("已啟用 MCP 唯讀連線，連線檔為", descriptor.name)
+        if args.temporary:
+            print("暫存工作階段，按 Ctrl+C 關閉服務並刪除測試資料。")
         print(url, flush=True)
         if not os.getenv("TEST_ONLY"):
             webbrowser.open(url)

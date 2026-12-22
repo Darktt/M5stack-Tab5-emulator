@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import tempfile
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -89,20 +88,24 @@ def main():
     if args.attach is not None:
         try:
             session = Session.attach(args.attach)
-            session.snapshot()
         except (ValueError, OSError, RuntimeError):
             parser.error("Cannot attach to the selected read-only Tab5 session.")
-        serve(session)
+        with session:
+            serve(session)
         return
 
     # Launch owns a blank virtual device. No editor, project files or program execution.
     from emulator.core.control import read_only_control
     from emulator.runtime.manager import RuntimeManager
 
-    with tempfile.TemporaryDirectory() as folder:
-        runtime = RuntimeManager(Path(folder))
-        with read_only_control(runtime) as descriptor:
-            serve(Session(descriptor))
+    with (
+        RuntimeManager(
+            Path(__file__).resolve().parents[2], mode="automation"
+        ) as runtime,
+        read_only_control(runtime) as descriptor,
+        Session(descriptor) as session,
+    ):
+        serve(session)
 
 
 if __name__ == "__main__":

@@ -59,14 +59,23 @@ class CoreTests(unittest.TestCase):
                     "X-Tab5-Read": descriptor["token"],
                     "X-Tab5-Session": descriptor["session_id"],
                 }
+                invitation = auth
+                with client.open(
+                    Request(url + "/v2/connect", headers=invitation, data=b""),
+                    timeout=3,
+                ) as reply:
+                    grant = json.load(reply)
+                auth = {**auth, "X-Tab5-Read": grant["token"]}
                 for route, headers, method, code in [
-                    ("/v1/state", {}, "GET", 403),
-                    ("/v1/state", {**auth, "X-Tab5-Session": "other"}, "GET", 403),
-                    ("/v1/state", {**auth, "X-Tab5-Read": "bad"}, "GET", 403),
-                    ("/v1/state", {**auth, "Origin": "http://example.org"}, "GET", 403),
+                    ("/v2/state", invitation, "GET", 403),
+                    ("/v2/connect", auth, "POST", 403),
+                    ("/v2/state", {}, "GET", 403),
+                    ("/v2/state", {**auth, "X-Tab5-Session": "other"}, "GET", 403),
+                    ("/v2/state", {**auth, "X-Tab5-Read": "bad"}, "GET", 403),
+                    ("/v2/state", {**auth, "Origin": "http://example.org"}, "GET", 403),
                     ("/", auth, "GET", 404),
                     ("/.tab5-drafts.json", auth, "GET", 404),
-                    ("/py", auth, "POST", 501),
+                    ("/py", auth, "POST", 404),
                 ]:
                     with self.assertRaises(HTTPError) as failure:
                         client.open(
@@ -76,9 +85,14 @@ class CoreTests(unittest.TestCase):
                     self.assertEqual(failure.exception.code, code)
                     failure.exception.close()
                 with client.open(
-                    Request(url + "/v1/state", headers=auth), timeout=3
+                    Request(url + "/v2/state", headers=auth), timeout=3
                 ) as response:
-                    self.assertEqual(json.load(response), runtime.snapshot())
+                    snapshot = json.load(response)
+                    self.assertTrue(snapshot["capabilities"].pop("events"))
+                    self.assertEqual(
+                        snapshot["capabilities"].pop("client_id"), grant["client_id"]
+                    )
+                    self.assertEqual(snapshot, runtime.snapshot())
             self.assertFalse(path.exists())
             path.write_text("existing")
             with self.assertRaises(SystemExit), publish_session(runtime, path):

@@ -7,6 +7,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from emulator.core.http import LimitedServer
+
 
 class ArduinoRequest(http.server.BaseHTTPRequestHandler):
     def setup(self):
@@ -60,7 +62,12 @@ class ArduinoRequest(http.server.BaseHTTPRequestHandler):
                     request.unlink(missing_ok=True)
                     return self.send_error(504)
                 time.sleep(.01)
-            status, mime, payload = response.read_bytes().split(b'\n', 2)
+            with response.open('rb') as stream:
+                raw = stream.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                response.unlink()
+                return self.send_error(502, 'App response exceeds 1 MiB')
+            status, mime, payload = raw.split(b'\n', 2)
             response.unlink()
             if not 100 <= int(status) < 600 or b'\r' in mime:
                 raise ValueError()
@@ -79,7 +86,7 @@ class ArduinoRequest(http.server.BaseHTTPRequestHandler):
 
 
 def start_bridge(folder):
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), ArduinoRequest)
+    server = LimitedServer(('127.0.0.1', 0), ArduinoRequest)
     server.mutex = threading.Lock()
     server.folder = Path(folder)
     server.done = threading.Event()

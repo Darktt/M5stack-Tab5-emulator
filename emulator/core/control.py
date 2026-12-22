@@ -3,39 +3,63 @@
 import json
 import os
 import re
-import secrets
 import threading
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+
+from emulator.core.access import Access
+from emulator.core.http import LimitedServer
 
 
 @contextmanager
-def read_only_control(runtime):
-    token = secrets.token_hex(32)
-    session = runtime.snapshot()["device"]["session_id"]
+def read_only_control(runtime, access=None):
+    session = runtime.state.session_id
+    access = access or Access(session)
 
     class Control(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
-        def do_GET(self):
-            events = re.fullmatch(r"/v1/events\?after=([0-9]{1,18})", self.path)
-            if (self.path != "/v1/state" and not events) or self.headers.get(
-                "Host"
-            ) != f"127.0.0.1:{self.server.server_port}":
+        def dispatch(self):
+            events = re.fullmatch(r"/v2/events\?after=([0-9]{1,18})", self.path)
+            action = {
+                ("POST", "/v2/connect"): "connect",
+                ("DELETE", "/v2/connection"): "disconnect",
+                ("GET", "/v2/state"): "state",
+            }.get((self.command, self.path))
+            if self.command == "GET" and events:
+                action = "events"
+            if (
+                not action
+                or self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}"
+            ):
                 return self.send_error(404)
-            key = self.headers.get("X-Tab5-Read", "")
             if (
                 "Origin" in self.headers
-                or not secrets.compare_digest(key.encode(), token.encode())
                 or self.headers.get("X-Tab5-Session") != session
             ):
                 return self.send_error(403)
-            result = (
-                runtime.events.read(int(events[1]), runtime.snapshot)
-                if events
-                else runtime.snapshot()
-            )
+            key = self.headers.get("X-Tab5-Read", "")
+            try:
+                if action == "connect":
+                    result = access.connect(key)
+                else:
+                    grant = access.authorize(key, action)
+                    if action == "disconnect":
+                        result = {"session_id": session}
+                    else:
+                        result = (
+                            runtime.events.read(int(events[1]), runtime.snapshot)
+                            if events
+                            else runtime.snapshot()
+                        )
+                        state = result["snapshot"] if events else result
+                        state["capabilities"]["events"] = grant.events
+                        state["capabilities"]["client_id"] = grant.client_id
+            except PermissionError:
+                return self.send_error(403)
+            except OverflowError:
+                return self.send_error(429)
             body = json.dumps(result).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -44,24 +68,30 @@ def read_only_control(runtime):
             self.end_headers()
             self.wfile.write(body)
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Control) as listener:
-        thread = threading.Thread(target=listener.serve_forever, daemon=True)
+        do_GET = do_POST = do_DELETE = dispatch
+
+    with LimitedServer(("127.0.0.1", 0), Control) as listener:
+        thread = threading.Thread(
+            target=listener.serve_forever, args=(0.1,), daemon=True
+        )
         thread.start()
         try:
             yield {
-                "version": 1,
+                "version": 2,
                 "port": listener.server_port,
-                "token": token,
+                "token": access.invitation,
                 "session_id": session,
             }
         finally:
+            access.manage("revoke_all")
             listener.shutdown()
             thread.join()
 
 
 @contextmanager
 def publish_session(runtime, path):
-    with read_only_control(runtime) as descriptor:
+    access = Access(runtime.state.session_id)
+    with read_only_control(runtime, access) as descriptor:
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
@@ -72,10 +102,24 @@ def publish_session(runtime, path):
         try:
             with os.fdopen(fd, "w", encoding="ascii") as stream:
                 json.dump(descriptor, stream)
-            yield
+
+            def rotate(invitation):
+                # A replaced descriptor must never be overwritten or unlinked.
+                if path.is_symlink() or not os.path.samestat(identity, path.lstat()):
+                    raise OSError("Session descriptor changed")
+                with path.open("r+", encoding="ascii") as stream:
+                    if not os.path.samestat(identity, os.fstat(stream.fileno())):
+                        raise OSError("Session descriptor changed")
+                    json.dump({**descriptor, "token": invitation}, stream)
+                    stream.truncate()
+
+            access.publish = rotate
+            yield access
         finally:
-            try:
-                if os.path.samestat(identity, path.lstat()):
-                    path.unlink()
-            except FileNotFoundError:
-                pass
+            with access.lock:
+                access.manage("revoke_all")
+                try:
+                    if os.path.samestat(identity, path.lstat()):
+                        path.unlink()
+                except FileNotFoundError:
+                    pass

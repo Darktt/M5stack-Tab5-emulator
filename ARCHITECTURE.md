@@ -211,7 +211,9 @@ flowchart LR
 
 ## 7. 權限與資料保護
 
-MCP 預設停用。啟用後從唯讀權限開始，依工作階段授予必要操作，允許使用者即時撤銷。
+MCP 預設停用。目前 [Workspace](emulator/core/workspace.py) 管理個人、暫存和自動化資料目錄，[Access](emulator/core/access.py) 管理每條唯讀連線的權限與到期時間，[Limits](emulator/runtime/limits.py) 管理編譯及執行預算。使用者可在網頁逐條停用事件存取或撤銷連線。詳見 [目前的限制與操作](MCP.md#資料與權限)。
+
+下表為最終權限規劃。目前只提供唯讀模式。
 
 | 操作 | 唯讀 | 硬體測試 | 開發 | 完整存取 |
 | --- | --- | --- | --- | --- |
@@ -236,7 +238,7 @@ MCP 預設停用。啟用後從唯讀權限開始，依工作階段授予必要�
 | Windows | `Install.bat`、`Start.bat` | `Install-MCP.bat` |
 | Linux | `Install.sh`、`Start.sh` | `Install-MCP.sh` |
 
-MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安裝於 `.venv-mcp/`。一般安裝器不建立該環境。未來的 `MCP.md` 記錄客戶端設定、連線、權限、工具、疑難排解及移除方式。
+MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安裝於 `.venv-mcp/`。一般安裝器不建立該環境。[MCP.md](MCP.md) 記錄客戶端設定、連線、權限、工具、疑難排解及移除方式。
 
 保留[現有 GitHub Actions 工作流程](.github/workflows/compatibility.yml)，新增獨立測試工作，讓維護者可辨認問題發生在哪一層。
 

@@ -110,6 +110,7 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
         )
         path = root / ".tab5-mcp.json"
         session = Session.attach(path)
+        self.addCleanup(session.close)
         http = build_opener(ProxyHandler({}))
         with http.open(url, timeout=3) as page:
             html = page.read().decode()
@@ -215,3 +216,47 @@ while True:
             self.assertTrue(all(e["seq"] > events["cursor"] for e in resumed["events"]))
         # Closing the adapter must leave the user-owned simulator running.
         self.assertEqual(session.snapshot()["device"]["session_id"], session.session_id)
+
+    async def test_editor_revocation(self):
+        path, other, post, _, read_key = await asyncio.to_thread(self.make_server)
+        original = json.loads(path.read_bytes())
+
+        def manage(action="list", client_id=None):
+            with post(
+                "/mcp/access", json.dumps({"action": action, "client_id": client_id})
+            ) as response:
+                return json.load(response)
+
+        with self.assertRaises(HTTPError) as denied:
+            post("/mcp/access", '{"action":"resume"}', read_key)
+        denied.exception.close()
+        self.assertEqual(denied.exception.code, 403)
+        async with connect("--attach", str(path)) as client:
+            caps = (
+                await client.call_tool("tab5_get_capabilities", {})
+            ).structuredContent
+            target = caps["capabilities"]["client_id"]
+            self.assertNotEqual(target, other.client_id)
+            self.assertEqual(len(manage()["clients"]), 2)
+            args = {"session_id": other.session_id, "after": 0}
+            manage("disable_events", target)
+            self.assertTrue((await client.call_tool("tab5_get_events", args)).isError)
+            self.assertFalse((await client.call_tool("tab5_get_status", {})).isError)
+            self.assertIn("events", other.snapshot(0))
+            manage("enable_events", target)
+            self.assertFalse((await client.call_tool("tab5_get_events", args)).isError)
+            self.assertFalse(manage("revoke", target)["accepting"])
+            self.assertTrue((await client.call_tool("tab5_get_status", {})).isError)
+            with self.assertRaises(RuntimeError):
+                Session.attach(path)
+            self.assertEqual(other.snapshot()["status"]["state"], "idle")
+        self.assertTrue(manage("resume")["accepting"])
+        with self.assertRaises(RuntimeError):
+            Session(original)
+        async with connect("--attach", str(path)) as fresh:
+            self.assertFalse((await fresh.call_tool("tab5_get_status", {})).isError)
+            self.assertEqual(len(manage()["clients"]), 2)
+        self.assertEqual(len(manage()["clients"]), 1)
+        self.assertEqual(manage("revoke_all")["clients"], [])
+        with self.assertRaises(RuntimeError):
+            other.snapshot()
