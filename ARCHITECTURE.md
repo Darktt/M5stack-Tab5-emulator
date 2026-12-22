@@ -1,0 +1,269 @@
+# M5Stack Tab5 Emulator 架構與 MCP 開發路線圖
+
+> **狀態：設計提案，尚未實作。** 現況基準為 `main` 的 `b650630`。本文中的新模組、工具名稱、權限模式與安裝檔均為規劃。現有操作方式請參閱 [README](README.md)、[功能關聯圖](FEATURE_MAP.md) 與 [應用程式網頁說明](APP_WEB.md)。
+
+目標是讓 AI 能協助撰寫、執行、除錯、操作虛擬硬體及驗證畫面，並為日後部署到 Tab5 實機保留介面。一般使用者仍可透過原有的啟動器和瀏覽器完成開發。
+
+**首要驗收條件**：在乾淨環境移除整個 MCP 轉接器、不安裝 MCP SDK、不設定任何 AI 帳號或金鑰後，模擬器仍能啟動，現有功能和跨平台測試仍能通過。
+
+## 1. 現況與目標
+
+| 領域 | 目前實作 | 目標 |
+| --- | --- | --- |
+| 服務與執行 | [server.py](server.py) 同時處理 HTTP、編譯、程序、檔案與草稿。每個服務一次執行一個程式 | 將生命週期移入核心，每個工作階段獨立管理一個執行中的程式 |
+| 編輯與除錯 | [Tab5.html](Tab5.html) 管理編輯器、行號、錯誤定位和輸出 | 核心保存程式版本與結構化診斷，瀏覽器負責互動 |
+| 虛擬硬體 | 瀏覽器產生輸入，服務以執行目錄中的 `pins` 檔傳給程式 | 核心統一管理 GPIO、IMU、觸控，由轉接器提交操作 |
+| 顯示 | 程式輸出繪圖指令，瀏覽器以 Canvas 呈現 | 核心維護可截圖的畫面，瀏覽器和 AI 可取得同一幀 |
+| 應用程式網頁 | C++ 透過 [app_web.py](app_web.py) 轉送請求，MicroPython 範例自行監聽 socket | 保留應用程式自訂 HTML、路由和保存方式。依工作階段隔離網址與資料 |
+| 自動測試 | [現有測試](tests/test_compatibility.py) 可在沒有瀏覽器時啟動服務並驗證程式輸出 | 擴充至完整無頭操作、畫面比對、權限與多工作階段測試 |
+
+## 2. 模組與依賴方向
+
+```mermaid
+flowchart TB
+    Browser["瀏覽器"] <-->|HTTP / SSE| Web["Web 轉接器"]
+    Agent["AI 客戶端"] <-->|stdio| MCP["MCP Server（選用）"]
+    CI["命令列 / CI"] --> CLI["CLI 轉接器"]
+    MCP <-->|授權的本機 HTTP| Control["本機控制介面"]
+    Web --> Core["Emulator Core"]
+    Control --> Core
+    CLI --> Core
+    Core --> Session["工作階段與權限"]
+    Core --> State["狀態與事件"]
+    Core --> Project["程式版本、草稿與診斷"]
+    Core --> Runtime["Runtime Manager"]
+    Runtime --> Lang["Arduino C++ / MicroPython / CPython"]
+    Core --> Device["Device 介面"]
+    Device --> Virtual["Virtual Tab5"]
+    Device -.-> Physical["Physical Tab5（未來）"]
+    Lang <--> HAL["虛擬硬體介面"]
+    Virtual <--> HAL
+    HAL --> Frame["繪圖與影格緩衝區"]
+```
+
+- **依賴單向流入核心**。核心不匯入 MCP SDK、瀏覽器或 CLI。轉接器處理通訊格式，核心統一驗證權限與操作條件。
+- **狀態只有一個權威來源**。每個工作階段由核心保存狀態。瀏覽器可暫存尚未同步的編輯內容，不能以舊快照覆蓋新版本。
+- **分離三種網頁服務**。編輯器頁面供人操作，控制介面供已授權的轉接器使用，使用者程式的網站只提供該程式定義的路由。三者不共用憑證，應用程式網站無權操作編輯器或讀取工作階段資料。
+
+### 目標目錄
+
+下列路徑描述最終責任分配。搬移時保留根目錄的啟動入口，逐步更新測試與文件。
+
+```text
+server.py                   原有啟動器相容入口
+emulator/
+  core/                     Emulator、Session、State、Event Bus、Capabilities
+  runtime/                  共用執行介面、編譯器、直譯器、程序管理
+  hardware/                 GPIO、IMU、觸控、顯示、音訊、RTC、電源
+  devices/                  裝置介面、虛擬 Tab5、未來的實機轉接器
+  project/                  程式碼版本、檔案、草稿、應用資料
+  debug/                    紀錄、錯誤解析與診斷
+  network/                  使用者程式網頁的生命週期
+adapters/
+  web/                      HTTP 路由、狀態快照、SSE 事件
+  cli/                      本機命令與 CI 操作
+  mcp_server/               選用套件，含連線、權限、Tools、Resources、Prompts
+web/                        編輯器、模擬畫面與硬體控制面板
+sdk/
+  arduino/                  M5Unified、WebServer、Preferences 模擬標頭
+  micropython/              M5、machine 模擬模組
+examples/                   一般範例及獨立的 MCP 使用範例
+tests/                      核心、硬體、執行環境、Web、CLI、MCP 測試
+```
+
+## 3. 運行模式與連線生命週期
+
+| 模式 | 啟動與連線 | 結束時的行為 |
+| --- | --- | --- |
+| Standalone（預設） | 使用原有 Start 腳本，由瀏覽器操作。無須安裝或載入 MCP | 維持既有草稿、應用資料與關閉流程 |
+| AI Assisted | AI 客戶端透過 stdio 啟動 MCP Server。使用者明確指定要共用的工作階段 | MCP 中斷時解除授權，保留使用者開啟的模擬器 |
+| Headless | MCP 或 CLI 啟動獨立工作階段，無須瀏覽器 | 停止子程序及應用網站，清除暫存資料，僅保留指定的測試結果 |
+| Hardware（未來） | 明確選定實機，透過 USB Serial 或 Wi-Fi 連線 | 斷線後停止送出命令，不自動改用其他裝置 |
+
+**連線策略**：預設採 Launch，建立獨立測試環境。Attach 僅連接使用者選定且已授權的現有實例。Launch 可指定是否開啟瀏覽器。Headless 表示無畫面介面的運行方式，可供 CLI 和 MCP 共用。
+
+現有服務使用動態連接埠。規劃由啟動程序提供受限於目前使用者的本機連線資訊，包含實例 ID、端點與協定版本。授權憑證獨立交付，限工作階段使用。連接時核對實例與版本，過期資訊不得自動連回其他程序。
+
+| 連線 | 初期方案 | 擴充條件 |
+| --- | --- | --- |
+| AI ↔ MCP | stdio，標準輸出只傳協定訊息 | 確有多客戶端需求後再評估 Streamable HTTP |
+| MCP ↔ 核心 | 只綁定本機的 HTTP 控制介面，依授權範圍驗證請求 | 與編輯器共用核心邏輯，憑證及可用操作分開 |
+| 瀏覽器 ↔ 核心 | REST 操作與快照，SSE 接收狀態變更 | 高頻雙向輸入超出需求時再評估 WebSocket |
+| 執行環境 ↔ 虛擬硬體 | 先封裝既有檔案與串流通訊 | 日後可替換為其他程序間通訊，不改上層工具 |
+
+## 4. 工作階段與狀態同步
+
+### 執行與資料邊界
+
+| 資料 | 個人工作階段 | AI／CI 測試工作階段 |
+| --- | --- | --- |
+| 程式碼 | 使用者正在編輯的版本 | 空白、範例或明確授權的副本 |
+| 草稿與檔案 | 保留既有自動儲存和選檔機制 | 獨立暫存目錄，預設不寫回原檔 |
+| 應用資料 | 使用者的應用 ID 及持久設定 | 每次測試獨立資料根目錄，使用假金鑰 |
+| GPIO、IMU、觸控、畫面 | 由使用者操作，明確 Attach 後可共用 | 每個工作階段獨立重置 |
+| 日誌與診斷 | 限定保存量和可見範圍 | 依執行 ID 區分，輸出測試報告前遮蔽敏感資訊 |
+
+每個請求必須能識別 `session_id` 和 `device_id`。每次執行另有 `run_id`，編輯內容使用 `code_revision`，硬體狀態使用 `state_revision`。高頻 IMU 變動不應使程式碼更新誤判為衝突。
+
+- **編輯衝突**：提交變更需帶基準版本。若使用者已修改同一份程式，回傳衝突及新版本，讓使用者查看差異後決定是否套用。
+- **執行生命週期**：Runtime 提供 prepare、compile、run、stop、status、logs 等操作。依能力決定是否需要編譯。編譯失敗、執行失敗、逾時及使用者停止需分別回報。
+- **停止與重置**：停止指定執行及其網頁服務，釋放按住的觸控。重置虛擬裝置不刪除草稿或應用設定。清除持久資料須獨立授權。
+- **診斷定位**：錯誤包含語言、階段、檔名、行列、訊息與程式版本。只有版本一致時才能對應到編輯器的錯誤行。
+
+### 事件與可重現測試
+
+事件包含工作階段、單調遞增序號、時間、來源、事件類型及必要資料。執行相關事件另帶執行 ID。重新連線可從上次序號續接；若紀錄已淘汰，先重新取得狀態快照。
+
+| 類別 | 預計事件 |
+| --- | --- |
+| 裝置與編輯器 | `device.started`、`device.reset`、`editor.changed` |
+| 程式執行 | `runtime.started`、`runtime.stopped`、`runtime.error`、`compiler.error` |
+| 硬體與畫面 | `gpio.changed`、`imu.changed`、`touch.changed`、`display.updated` |
+| 應用程式網站 | `app_web.started`、`app_web.stopped` |
+
+以下以 G53 控制 G54 的程式為例。設定輸入成功只表示核心已接受操作，仍需驗證程式是否產生預期輸出。
+
+```mermaid
+sequenceDiagram
+    participant A as AI
+    participant M as MCP
+    participant C as 核心
+    participant P as 使用者程式
+    participant B as 瀏覽器
+    A->>M: 設定 G53 為 HIGH
+    M->>C: 驗證工作階段、權限與輸入方向
+    C-->>M: 回傳操作序號
+    C-->>B: G53 已變更
+    C->>P: 提供更新後的輸入
+    P->>C: 寫入 G54 HIGH
+    C-->>B: G54 已變更
+    A->>M: 等待指定執行的 G54 HIGH
+    M->>C: 檢查狀態及操作序號之後的事件
+    C-->>M: 回傳符合條件的事件或逾時
+    M-->>A: 測試結果與診斷
+```
+
+等待操作需設置逾時，並先檢查已發生的事件，避免漏掉快速回應。若測試要求驗證電位跳變，需先建立已知的初始電位。
+
+## 5. MCP 介面規劃
+
+以下為候選介面。依用戶端支援、裝置能力及授權範圍公布可用功能；核心仍須逐次檢查請求。初版先提供唯讀查詢。
+
+### Tools
+
+| 類別 | 預計工具 |
+| --- | --- |
+| 裝置查詢 | `tab5_list_devices`、`tab5_get_status`、`tab5_get_capabilities` |
+| 生命週期 | `tab5_create_session`、`tab5_close_session`、`tab5_reset` |
+| 編輯與執行 | `tab5_get_code`、`tab5_set_code`、`tab5_compile`、`tab5_run`、`tab5_stop` |
+| 除錯 | `tab5_get_logs`、`tab5_get_errors` |
+| GPIO | `tab5_get_pin_map`、`tab5_list_gpio`、`tab5_configure_gpio`、`tab5_set_gpio`、`tab5_get_gpio` |
+| IMU | `tab5_set_acceleration`、`tab5_set_gyroscope`、`tab5_set_orientation` |
+| 觸控 | `tab5_tap`、`tab5_press`、`tab5_release`、`tab5_swipe` |
+| 畫面與應用網站 | `tab5_capture_screen`、`tab5_get_display_info`、`tab5_get_app_url` |
+| 測試 | `tab5_wait_for_event`、`tab5_wait_for_gpio`、`tab5_run_test` |
+
+`tab5_set_gpio` 只模擬輸入電位；輸出必須由受測程式驅動。`tab5_run_test` 僅接受已註冊測試案例。`tab5_get_app_url` 只回傳目前工作階段的有效應用網址，停止程式後失效。
+
+### Resources
+
+| 資源 | 用途 |
+| --- | --- |
+| `tab5://device/info`、`tab5://device/capabilities` | 目前裝置、語言環境和可用操作 |
+| `tab5://hardware/pinmap`、`tab5://hardware/gpio`、`tab5://hardware/imu` | 腳位用途與授權範圍內的狀態 |
+| `tab5://display/info` | 解析度、方向與畫面版本 |
+| `tab5://runtime/status`、`tab5://runtime/errors` | 執行狀態與已過濾的診斷 |
+| `tab5://docs/arduino`、`tab5://docs/micropython`、`tab5://docs/limitations` | 支援的 API、相容模式及實機差異 |
+
+資源 URI 預設相對於目前授權的工作階段。沒有指定目標或存在多個候選裝置時，要求明確選擇。
+
+### Prompts
+
+- 建立應用程式：`create_arduino_app`、`create_micropython_app`。
+- 分析與移植：`debug_program`、`check_portability`。
+- 自動測試：`test_gpio`、`test_touch_ui`、`test_imu`、`test_app_settings`。
+
+任務範本只能組合已授權的工具，不能擴大權限。
+
+## 6. 畫面與實機抽象
+
+### 無頭繪圖
+
+先將繪圖指令解析器從瀏覽器抽離，保留 Canvas 作為比對基準。評估以 Pillow 在 Python 端維護 1280 × 720、RGB888 的虛擬影格緩衝區，明確轉換 Arduino RGB565。固定可再散布的字型、座標原點、裁切及旋轉規則。
+
+```mermaid
+flowchart LR
+    Runtime["程式繪圖指令"] --> Renderer["共用 Renderer"]
+    Renderer --> Frame["影格緩衝區與 frame_id"]
+    Frame --> Browser["瀏覽器預覽"]
+    Frame --> PNG["按需輸出 PNG"]
+    PNG --> AI["MCP 視覺驗證"]
+    PNG --> CI["畫面回歸測試"]
+```
+
+截圖需附上 `run_id`、`frame_id`、寬高與方向，避免把上一輪的畫面誤當成目前結果。高頻更新可以合併，觸控按下與放開不可丟失。首階段只保證受測程式的顯示區，瀏覽器工具列和首頁示範另行評估。
+
+### 實機預留
+
+虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
+
+## 7. 權限與資料保護
+
+MCP 預設停用。啟用後從唯讀權限開始，依工作階段授予必要操作，允許使用者即時撤銷。
+
+| 操作 | 唯讀 | 硬體測試 | 開發 | 完整存取 |
+| --- | --- | --- | --- | --- |
+| 查看硬體資訊與狀態 | 允許 | 允許 | 允許 | 允許 |
+| 截圖、日誌與程式碼內容 | 另授權 | 另授權 | 限測試副本 | 限授權範圍 |
+| 模擬輸入、操作觸控 | 禁止 | 允許 | 允許 | 允許 |
+| 修改測試副本 | 禁止 | 禁止 | 允許 | 允許 |
+| 編譯與執行 | 禁止 | 禁止 | 受限環境 | 依執行政策 |
+| 套用至個人編輯器或寫回原檔 | 禁止 | 禁止 | 禁止 | 分別確認 |
+| 直接讀取私人金鑰 | 禁止 | 禁止 | 禁止 | 預設禁止 |
+
+- 工作階段目錄只能防止意外混用。C++ 與 Python 可執行任意主機程式碼，須另以作業系統機制限制檔案、網路、程序、時間、記憶體及輸出量。沒有合適的隔離環境時，停用無人監督的編譯與執行。
+- 不提供通用 Shell 或任意路徑讀寫工具。測試環境不繼承個人憑證、私人草稿或應用設定。不得將 `.tab5-drafts.json`、`.tab5-apps/` 直接公開成 MCP Resources。
+- 截圖和輸出可能含有機密。預設限制存取，記錄操作類型與結果，避免保存原始金鑰、完整程式碼或表單內容。
+- 斷線時取消等待中的操作，清理所屬子程序和臨時檔。共用工作階段保留使用者資料，停止操作需核對目標。
+
+## 8. 安裝與回歸測試
+
+| 平台 | 現有安裝／啟動入口 | 規劃中的選用安裝器 |
+| --- | --- | --- |
+| macOS | `Install.command`、`Start.command` | `Install-MCP.command` |
+| Windows | `Install.bat`、`Start.bat` | `Install-MCP.bat` |
+| Linux | `Install.sh`、`Start.sh` | `Install-MCP.sh` |
+
+MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安裝於 `.venv-mcp/`。一般安裝器不建立該環境。未來的 `MCP.md` 記錄客戶端設定、連線、權限、工具、疑難排解及移除方式。
+
+保留[現有 GitHub Actions 工作流程](.github/workflows/compatibility.yml)，新增獨立測試工作，讓維護者可辨認問題發生在哪一層。
+
+| 測試工作 | 驗收重點 |
+| --- | --- |
+| Standalone / `test_without_mcp` | 乾淨環境且移除 MCP 轉接器，驗證啟動、C++、MicroPython、CPython 相容模式、GPIO、IMU、觸控、檔案與應用網頁 |
+| MCP | stdio 連線、協定版本、能力查詢、工具參數、授權拒絕、撤銷及斷線清理 |
+| 多工作階段 | 兩個工作階段同時執行，輸入、日誌、埠號、草稿和同名應用設定互不影響 |
+| Headless | 無瀏覽器時可編譯、執行、注入輸入、等待事件並取得對應畫面 |
+| 手動驗證 | 原生檔案對話框、實機接線、韌體部署及無法由 CI 重現的操作 |
+
+沿用 macOS、Windows、Ubuntu 的 CPython 測試以及 macOS 的 MicroPython 測試。測試報告須分別標示執行環境，不能將相容模式結果計為原生 MicroPython 通過。
+
+## 9. 開發 Roadmap
+
+每階段以可獨立驗收的變更交付。既有獨立模式的回歸測試必須持續通過。以下為建議順序，未代表已完成的功能。
+
+| 階段 | 工作範圍 | 完成條件 |
+| --- | --- | --- |
+| 0 · 現況基準 | 建立架構文件、盤點現有 API 與補足回歸案例 | 記錄現有測試結果與未覆蓋項目，可在乾淨環境重現 |
+| 1 · 抽離核心 | 拆出 Runtime、程序管理、檔案與應用網站生命週期 | 原有啟動器及瀏覽器操作維持可用；測試可直接呼叫核心 |
+| 2 · 狀態與事件 | 集中硬體狀態、程式版本、事件序號與診斷 | 兩個客戶端能同步 GPIO 和編輯狀態，舊版本寫入被拒絕，斷線可恢復 |
+| 3 · 工作階段與隔離 | 建立資料邊界、權限、資源限制及清理流程 | 同名應用資料不互通；越權操作被拒絕；缺少隔離時禁止自動執行 |
+| 4 · 唯讀 MCP | 獨立安裝、stdio、Attach／Launch、能力查詢與文件資源 | AI 可列出裝置及取得授權狀態，不能修改資料；移除 MCP 後獨立模式正常 |
+| 5 · AI 操作 | 編輯測試副本、編譯、執行、除錯、GPIO、IMU 和觸控工具 | AI 可在受限工作階段驗證 G53 → G54、取得結構化錯誤並停止程式 |
+| 6 · Headless | 共用 Renderer、虛擬影格緩衝區、截圖與 CLI | 無瀏覽器完成輸入和截圖；與瀏覽器比對座標、顏色和畫面版本 |
+| 7 · 自動化測試 | 情境測試、畫面比對、應用設定網頁及報告 | 用假金鑰跑完設定、重新啟動與驗證，輸出可重現且不含敏感資訊的報告 |
+| 8 · 實機 | 裝置探索、USB／Wi-Fi、實機韌體與部署流程 | 明確選定實機後執行授權操作；能區分不支援、斷線與測試失敗 |
+
+### 第一個里程碑
+
+完成階段 0–4 後，使用者可以選擇安裝唯讀 MCP，讓 AI 查詢裝置能力、API 支援範圍與硬體狀態。這個里程碑的重點是驗證模組邊界、權限和獨立運作能力。具有寫入及執行權限的工具留到下一階段。
