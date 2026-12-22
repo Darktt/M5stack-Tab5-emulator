@@ -16,6 +16,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.shared.exceptions import McpError
 from pydantic import AnyUrl
 
 from adapters.mcp_server import Session
@@ -49,6 +50,7 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
                     "tab5_get_status",
                     "tab5_get_capabilities",
                     "tab5_list_gpio",
+                    "tab5_get_pin_map",
                     "tab5_get_display_info",
                     "tab5_get_events",
                 },
@@ -73,10 +75,56 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(caps["execute"] or caps["edit"])
             self.assertTrue((await client.call_tool("tab5_run", {})).isError)
             resources = (await client.list_resources()).resources
-            self.assertEqual(len(resources), 7)
+            self.assertEqual(len(resources), 11)
             for resource in resources:
                 result = await client.read_resource(resource.uri)
-                self.assertIn("session_id", json.loads(result.contents[0].text))
+                content = result.contents[0]
+                if str(resource.uri).startswith("tab5://docs/"):
+                    self.assertEqual(content.mimeType, "text/markdown")
+                    self.assertTrue(content.text.startswith("# "))
+                else:
+                    self.assertIn("session_id", json.loads(content.text))
+
+    async def test_catalog(self):
+        async with connect() as client:
+            for name, reference in (
+                ("arduino", "M5.Touch.getDetail"),
+                ("micropython", "M5.Touch.getCount"),
+                ("limitations", "RGB565"),
+            ):
+                result = await client.read_resource(AnyUrl("tab5://docs/" + name))
+                self.assertEqual(result.contents[0].mimeType, "text/markdown")
+                self.assertIn(reference, result.contents[0].text)
+            result = await client.read_resource(AnyUrl("tab5://hardware/pinmap"))
+            board = json.loads(result.contents[0].text)["pinmap"]
+            self.assertEqual(len(board["pins"]), 55)
+            self.assertEqual(len(board["connectors"]), 5)
+            full = await client.call_tool("tab5_get_pin_map", {})
+            self.assertEqual(full.structuredContent["pinmap"], board)
+            filtered = await client.call_tool(
+                "tab5_get_pin_map", {"connector": "port.a"}
+            )
+            port = filtered.structuredContent["pinmap"]
+            self.assertEqual(port["connectors"][0]["cells"], [54, 53, "EXT5V", "GND"])
+            self.assertEqual([p["gpio"] for p in port["pins"]], [53, 54])
+            single = await client.call_tool("tab5_get_pin_map", {"pin": 31})
+            self.assertEqual(
+                single.structuredContent["pinmap"]["pins"][0]["status"], "shared"
+            )
+
+    async def test_catalog_boundaries(self):
+        async with connect() as client:
+            for args in (
+                {"pin": -1},
+                {"pin": 55},
+                {"connector": "unknown"},
+                {"pin": 31, "connector": "PORT.A"},
+            ):
+                self.assertTrue(
+                    (await client.call_tool("tab5_get_pin_map", args)).isError
+                )
+            with self.assertRaises(McpError):
+                await client.read_resource(AnyUrl("tab5://docs/private"))
 
     def make_server(self):
         temp = tempfile.TemporaryDirectory()
@@ -246,6 +294,10 @@ while True:
             manage("enable_events", target)
             self.assertFalse((await client.call_tool("tab5_get_events", args)).isError)
             self.assertFalse(manage("revoke", target)["accepting"])
+            self.assertTrue((await client.call_tool("tab5_get_pin_map", {})).isError)
+            for uri in ("tab5://hardware/pinmap", "tab5://docs/arduino"):
+                with self.assertRaises(McpError):
+                    await client.read_resource(AnyUrl(uri))
             self.assertTrue((await client.call_tool("tab5_get_status", {})).isError)
             with self.assertRaises(RuntimeError):
                 Session.attach(path)

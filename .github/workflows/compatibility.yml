@@ -50,3 +50,36 @@ jobs:
         run: python -B check_setup.py
       - name: Test local API, C++, Python and simulated hardware
         run: python -B -m unittest discover -s tests -v
+
+  readonly-mcp:
+    name: Optional MCP / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Install MCP on macOS
+        if: runner.os == 'macOS'
+        run: ./Install-MCP.command
+      - name: Install MCP on Linux
+        if: runner.os == 'Linux'
+        run: ./Install-MCP.sh
+      - name: Install MCP on Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call Install-MCP.bat
+      - name: Verify optional resources, examples and read-only access
+        shell: bash
+        run: |
+          py=.venv-mcp/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then py=.venv-mcp/Scripts/python.exe; fi
+          "$py" -B -m unittest discover -s adapters/mcp_server/tests -v
+          git diff --exit-code

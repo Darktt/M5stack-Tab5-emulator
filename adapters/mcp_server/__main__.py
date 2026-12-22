@@ -7,6 +7,8 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from emulator.hardware.pinmap import pin_map
+
 from . import Session
 
 
@@ -47,6 +49,13 @@ def serve(session):
         return read("capabilities")
 
     @mcp.tool(annotations=readonly)
+    def tab5_get_pin_map(
+        pin: int | None = None, connector: str | None = None
+    ) -> dict[str, object]:
+        """Inspect all GPIOs, a GPIO number (0–54), or M5-Bus, PORT.A, ExtPort1, ExtPort2 or COM.X. Connector cells are row-major, not GPIO numbers by position."""
+        return {**read(), "pinmap": pin_map(pin, connector)}
+
+    @mcp.tool(annotations=readonly)
     def tab5_list_gpio() -> dict[str, object]:
         """Read configured digital inputs and observed outputs of the current run."""
         return read("gpio", "output_pins")
@@ -78,6 +87,31 @@ def serve(session):
         "display/info": "display",
     }.items():
         register(uri, field)
+
+    @mcp.resource("tab5://hardware/pinmap", name="pinmap", mime_type="application/json")
+    def board_map() -> str:
+        """Tab5 GPIO functions, reservations and connector layouts."""
+        return json.dumps(tab5_get_pin_map(), ensure_ascii=False)
+
+    def document(name, description):
+        # Register only bundled documents. Never resolve a path supplied by a client.
+        body = (Path(__file__).parent / "docs" / (name + ".md")).read_text(
+            encoding="utf-8"
+        )
+
+        @mcp.resource(
+            "tab5://docs/" + name,
+            name=name,
+            description=description,
+            mime_type="text/markdown",
+        )
+        def resource() -> str:
+            session.snapshot()  # Check expiry and revocation even for static resources.
+            return body
+
+    document("arduino", "Arduino C++ API、應用設定及觸控範例")
+    document("micropython", "MicroPython API、CPython 相容模式及觸控範例")
+    document("limitations", "模擬器限制、權限及實機移植注意事項")
     mcp.run(transport="stdio")
 
 

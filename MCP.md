@@ -6,21 +6,20 @@
 
 ## 安裝選用套件
 
-在專案目錄下執行。使用獨立的 Python 虛擬環境，移除 `.venv-mcp` 不會影響模擬器。已在 macOS 使用 Python 3.14 測試。
+一般使用者只需安裝模擬器。要使用 MCP 時，先確認有含 `venv` 和 `ensurepip` 的 Python 3.10 以上版本，再從專案目錄執行對應安裝器。
 
-**macOS 和 Linux**
+| 作業系統 | 選用安裝器 | MCP 用戶端的執行檔 |
+| --- | --- | --- |
+| macOS | 雙擊 [Install-MCP.command](Install-MCP.command) | `.venv-mcp/bin/python` |
+| Windows | 雙擊 [Install-MCP.bat](Install-MCP.bat) | `.venv-mcp\Scripts\python.exe` |
+| Linux | [Install-MCP.sh](Install-MCP.sh)，執行 `sh Install-MCP.sh` | `.venv-mcp/bin/python` |
 
-```sh
-python3 -m venv .venv-mcp
-.venv-mcp/bin/python -m pip install -r adapters/mcp_server/requirements.txt
-```
+首次安裝需連網。安裝器會建立或重用 `.venv-mcp`，依 [requirements.txt](adapters/mcp_server/requirements.txt) 安裝 SDK，檢查相依套件，並啟動空白裝置測試 stdio、文件與腳位圖。完成後會顯示 `MCP ready` 和含絕對路徑的 Launch 設定。將 `tab5` 項目合併到用戶端既有設定即可。安裝器不會自動連入個人編輯器或改寫用戶端設定。
 
-**Windows PowerShell**
-
-```powershell
-py -3 -m venv .venv-mcp
-.\.venv-mcp\Scripts\python.exe -m pip install -r adapters\mcp_server\requirements.txt
-```
+- **更新**　停止舊的 MCP 程序後重新執行同一個安裝器。
+- **移除**　先在用戶端移除 Tab5 連線，再移除專案內的 `.venv-mcp`。原本的 Start 啟動器仍可使用。
+- **Linux 缺少 venv**　Debian 或 Ubuntu 可執行 `sudo apt install python3-venv` 後重試。請用一般帳號執行 MCP 安裝器。
+- **無法啟動虛擬環境**　若搬移專案或更新 Python 後，舊環境指向不存在的執行檔，請先將 `.venv-mcp` 移至專案外備份，再重新安裝。
 
 ## Attach 到瀏覽器使用的模擬器
 
@@ -55,8 +54,30 @@ py -3 -m venv .venv-mcp
 | `tab5_get_capabilities` | `tab5://device/capabilities` | C++ 編譯器、Python 執行環境及唯讀限制 |
 | `tab5_get_status` | `tab5://runtime/status`、`tab5://hardware/touch`、`tab5://hardware/imu` | 工具一次取得執行狀態、觸控、IMU 和 GPIO。加速度單位為 g，角速度為 °/s |
 | `tab5_get_events` | 依工作階段與序號查詢 | 讀取新事件、最新快照與下一次查詢的游標 |
+| `tab5_get_pin_map` | `tab5://hardware/pinmap` | GPIO 用途、占用狀態、注意事項與接頭位置 |
 | `tab5_list_gpio` | `tab5://hardware/gpio` | 瀏覽器設定的輸入與程式最近輸出的電位。未出現的腳位不能推定為 LOW |
 | `tab5_get_display_info` | `tab5://display/info` | 虛擬螢幕解析度與方向 |
+
+### 查詢文件與腳位
+
+目前提供 7 個唯讀工具及 11 個資源。以下文件以 Markdown 回傳。每次讀取都會驗證目前連線，包括查閱靜態文件和腳位圖。
+
+| 資源 | 內容 |
+| --- | --- |
+| `tab5://docs/arduino` | [Arduino C++ API 與範例](adapters/mcp_server/docs/arduino.md) |
+| `tab5://docs/micropython` | [MicroPython API 與範例](adapters/mcp_server/docs/micropython.md) |
+| `tab5://docs/limitations` | [相容模式與移植限制](adapters/mcp_server/docs/limitations.md) |
+
+可請 AI「使用 `tab5_get_pin_map` 查詢 G31，說明它跟哪些內建裝置共用」或「讀取 `tab5://docs/micropython`，用模擬器支援的 API 寫一段觸控程式」。
+
+| `tab5_get_pin_map` 參數 | 查詢範圍 |
+| --- | --- |
+| `{}` | 全部 G0–G54 與 5 個接頭的配置，與 `tab5://hardware/pinmap` 相同 |
+| `{"pin":31}` | G31 的用途、占用狀態、注意事項，以及包含它的接頭 |
+| `{"connector":"PORT.A"}` | 指定接頭的完整排列。可用 M5-Bus、PORT.A、ExtPort1、ExtPort2、COM.X |
+| `{"connector":"M5-Bus","pin":31}` | 確認該腳位在指定接頭上，組合不符時回傳錯誤 |
+
+`pinmap.connectors` 各自附有方向說明與欄數。`cells` 依列排列，數字代表 GPIO 編號，字串為電源、接地或其他訊號，`null` 為空位。`pinmap.pins` 列出腳位用途與占用分類。此表沿用模擬器的 C145 V1.0 配置，請比對 [M5Stack 官方 PinMap](https://docs.m5stack.com/en/core/Tab5) 和手邊的硬體版本。要確認目前虛擬輸入與輸出電位，請另查 `tab5_list_gpio`。
 
 ## 事件同步與重連
 
@@ -133,6 +154,6 @@ python3 -B -m unittest discover -s tests -v
 | 0–1 | 確認基準，抽出執行管理、應用網站生命週期和選檔存檔。測試可直接呼叫核心 | 原生選檔視窗需手動驗證 |
 | 2 | 硬體與草稿同步、事件續接、快照復原及版本衝突處理 | 結構化錯誤定位與顯示畫面事件 |
 | 3 | 獨立資料目錄、逐一授權與撤銷、執行限制、斷線清理及禁止自動執行 | 開放自動執行前，仍須建立完整的作業系統沙箱 |
-| 4 | stdio、Launch、Attach、6 個工具與 7 個資源 | API 文件資源、腳位圖及各平台選用安裝器 |
+| 4 | stdio、Launch、Attach、7 個工具、11 個資源、3 個選用安裝器 | Windows 與 Linux 原生環境驗證 |
 
 尚未啟用階段 5 的 AI 寫入及執行功能。

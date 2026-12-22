@@ -1,0 +1,3 @@
+Install-MCP.bat text eol=crlf
+Install-MCP.sh text eol=lf
+Install-MCP.command text eol=lf

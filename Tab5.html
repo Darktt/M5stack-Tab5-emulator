@@ -126,6 +126,190 @@ main{border-radius:20px}
 <pre id="log" style="white-space:pre-wrap;max-height:120px;overflow:auto"></pre>
 <details><summary>操作與移植</summary>按「載入網頁範例」後執行，等候「開啟應用網頁」出現。網頁只在程式執行期間有效。應用 ID 由首行 tab5-app 註解指定，請為不同程式設定不同 ID。範例以明文保存，請只使用測試金鑰。<br>按住螢幕拖曳白點，調整加速度移動藍點，旋轉速率控制下方三條指示棒。<br>範例預設關閉 GPIO。將 INPUT_PIN 與 OUTPUT_PIN 的 -1 改成面板編號並重新執行，即可用輸入或觸控控制輸出。面板不會改寫原始碼。<br>本機執行上限 120 秒，只執行信任的程式。每種語言各保留一份草稿，顯示已自動儲存後可關閉。透過本機服務啟動時儲存在模擬器資料夾，直接開 HTML 時僅存於目前瀏覽器。「儲存」寫回本次開啟或另存的檔案。新草稿或重啟後請重新選擇位置。Safari 可透過本機服務選檔並寫回原檔；直接開 HTML 時則下載副本。自動儲存不會修改原檔。支援單點觸控、六軸 IMU、數位 GPIO 及部分繪圖 API。</details></article>
 <section></section>
+<script id="tab5-pinmap" type="application/json">
+{
+  "model": "M5Stack Tab5",
+  "revision": "C145 V1.0",
+  "source": "https://docs.m5stack.com/en/core/Tab5",
+  "orientation": "依各接頭的方向，從左至右逐列讀取。數字是 GPIO，文字是非 GPIO 接點，null 是空位。",
+  "categories": {
+    "fixed": "非 GPIO",
+    "used": "內建硬體占用",
+    "shared": "共用／特殊用途",
+    "free": "擴充腳位，官方圖未標示內建占用"
+  },
+  "fixed": {
+    "GND": "接地",
+    "HVIN": "外部電源輸入",
+    "3V3": "3.3 V 電源",
+    "5V": "5 V 電源",
+    "BAT": "電池電源",
+    "RST": "重置 EN",
+    "485A": "RS485 差動 A",
+    "485B": "RS485 差動 B",
+    "SYS5V": "系統 5 V",
+    "EXT5V": "擴充 5 V"
+  },
+  "connectors": [
+    {
+      "name": "M5-Bus",
+      "orientation": "底視圖 · 左側奇數、右側偶數，左上為第 1 腳",
+      "columns": 2,
+      "cells": [
+        "GND",
+        16,
+        "GND",
+        17,
+        "GND",
+        "RST",
+        18,
+        45,
+        19,
+        52,
+        5,
+        "3V3",
+        38,
+        37,
+        7,
+        6,
+        31,
+        32,
+        3,
+        4,
+        2,
+        48,
+        47,
+        35,
+        "HVIN",
+        51,
+        "HVIN",
+        "5V",
+        "HVIN",
+        "BAT"
+      ]
+    },
+    {
+      "name": "PORT.A",
+      "orientation": "依板圖由上至下 · 白、黃、紅、黑",
+      "columns": 1,
+      "cells": [
+        54,
+        53,
+        "EXT5V",
+        "GND"
+      ]
+    },
+    {
+      "name": "ExtPort1",
+      "orientation": "板圖下緣 · 左側為 HVIN，右側靠 LINE",
+      "columns": 5,
+      "cells": [
+        "HVIN",
+        "GND",
+        "3V3",
+        1,
+        50,
+        "GND",
+        "GND",
+        "EXT5V",
+        0,
+        49
+      ]
+    },
+    {
+      "name": "ExtPort2",
+      "orientation": "板圖左側 · 由上至下，485A/B 經收發器接 G20、G21、G34",
+      "columns": 1,
+      "cells": [
+        "GND",
+        "HVIN",
+        "485A",
+        "485B",
+        31,
+        32
+      ]
+    },
+    {
+      "name": "COM.X",
+      "orientation": "板圖方向 · 中間留空處為模組區",
+      "columns": 2,
+      "cells": [
+        null,
+        "SYS5V",
+        46,
+        "3V3",
+        6,
+        "GND",
+        null,
+        null,
+        31,
+        5,
+        32,
+        18,
+        33,
+        19
+      ]
+    }
+  ],
+  "pins": [
+    {"gpio":0,"purpose":"側排擴充","status":"free"},
+    {"gpio":1,"purpose":"側排擴充","status":"free"},
+    {"gpio":2,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":3,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":4,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":5,"purpose":"SPI SCK","status":"free"},
+    {"gpio":6,"purpose":"PC_TX / 模組","status":"shared","note":"M5-Bus 與 COM.X 共線。"},
+    {"gpio":7,"purpose":"PC_RX","status":"free"},
+    {"gpio":8,"purpose":"C6 SDIO D3","status":"used"},
+    {"gpio":9,"purpose":"C6 SDIO D2","status":"used"},
+    {"gpio":10,"purpose":"C6 SDIO D1","status":"used"},
+    {"gpio":11,"purpose":"C6 SDIO D0","status":"used"},
+    {"gpio":12,"purpose":"C6 SDIO CLK","status":"used"},
+    {"gpio":13,"purpose":"C6 SDIO CMD","status":"used"},
+    {"gpio":14,"purpose":"C6 IO2","status":"used"},
+    {"gpio":15,"purpose":"C6 RESET","status":"used"},
+    {"gpio":16,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":17,"purpose":"PB_IN","status":"free"},
+    {"gpio":18,"purpose":"SPI MOSI","status":"free"},
+    {"gpio":19,"purpose":"SPI MISO","status":"free"},
+    {"gpio":20,"purpose":"RS485 TX","status":"used"},
+    {"gpio":21,"purpose":"RS485 RX","status":"used"},
+    {"gpio":22,"purpose":"LCD 背光","status":"used"},
+    {"gpio":23,"purpose":"觸控中斷","status":"used"},
+    {"gpio":24,"purpose":"USB D−","status":"used"},
+    {"gpio":25,"purpose":"USB D+","status":"used"},
+    {"gpio":26,"purpose":"I²S 音訊輸出","status":"used"},
+    {"gpio":27,"purpose":"I²S SCLK","status":"used"},
+    {"gpio":28,"purpose":"I²S 麥克風輸入","status":"used"},
+    {"gpio":29,"purpose":"I²S LRCK","status":"used"},
+    {"gpio":30,"purpose":"I²S MCLK","status":"used"},
+    {"gpio":31,"purpose":"內部 I²C SDA","status":"shared","note":"共用觸控、IMU、RTC、電流監測、音訊、相機和 I/O 擴充器，請保留 I²C 功能。"},
+    {"gpio":32,"purpose":"內部 I²C SCL","status":"shared","note":"共用觸控、IMU、RTC、電流監測、音訊、相機和 I/O 擴充器，請保留 I²C 功能。"},
+    {"gpio":33,"purpose":"模組 SPI CS","status":"free"},
+    {"gpio":34,"purpose":"RS485 DIR","status":"used","note":"ESP32-P4 復位取樣腳，請注意開機電位。"},
+    {"gpio":35,"purpose":"BOOT 啟動","status":"shared","note":"開機取樣腳，外部電位可能改變啟動模式。 ESP32-P4 復位取樣腳，請注意開機電位。"},
+    {"gpio":36,"purpose":"相機 MCLK","status":"used","note":"ESP32-P4 復位取樣腳，請注意開機電位。"},
+    {"gpio":37,"purpose":"UART0 TX","status":"shared","note":"UART0 可供主控台使用。 ESP32-P4 復位取樣腳，請注意開機電位。"},
+    {"gpio":38,"purpose":"UART0 RX","status":"shared","note":"UART0 可供主控台使用。 ESP32-P4 復位取樣腳，請注意開機電位。"},
+    {"gpio":39,"purpose":"SD D0 / MISO","status":"used","note":"連到 microSD 卡槽。"},
+    {"gpio":40,"purpose":"SD D1","status":"used","note":"連到 microSD 卡槽。"},
+    {"gpio":41,"purpose":"SD D2","status":"used","note":"連到 microSD 卡槽。"},
+    {"gpio":42,"purpose":"SD D3 / CS","status":"used","note":"連到 microSD 卡槽。"},
+    {"gpio":43,"purpose":"SD CLK","status":"used","note":"連到 microSD 卡槽。"},
+    {"gpio":44,"purpose":"SD CMD / MOSI","status":"used","note":"連到 microSD 卡槽。"},
+    {"gpio":45,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":46,"purpose":"模組 GPIO","status":"free"},
+    {"gpio":47,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":48,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":49,"purpose":"側排擴充","status":"free"},
+    {"gpio":50,"purpose":"側排擴充","status":"free"},
+    {"gpio":51,"purpose":"一般 GPIO","status":"free"},
+    {"gpio":52,"purpose":"PB_OUT","status":"free"},
+    {"gpio":53,"purpose":"PORT.A · 黃","status":"free"},
+    {"gpio":54,"purpose":"PORT.A · 白","status":"free"}
+  ]
+}
+</script>
 <article id="panel">
 <style>
 #access{margin-bottom:16px;border:1px solid #b5d6cd;border-radius:12px;background:#f3fbf8;padding:12px 14px;font-size:14px}
@@ -667,33 +851,17 @@ $('#appExample').onclick=async()=>{
  }catch{info.textContent='範例載入失敗，請重新啟動服務'}
 }
 $('#run').onclick=launch;$('#stop').onclick=()=>stopLab()
-const uses=[
-'側排擴充','側排擴充','一般 GPIO','一般 GPIO','一般 GPIO','SPI SCK','PC_TX / 模組','PC_RX',
-'C6 SDIO D3','C6 SDIO D2','C6 SDIO D1','C6 SDIO D0','C6 SDIO CLK','C6 SDIO CMD','C6 IO2','C6 RESET',
-'一般 GPIO','PB_IN','SPI MOSI','SPI MISO','RS485 TX','RS485 RX','LCD 背光','觸控中斷','USB D−','USB D+',
-'I²S 音訊輸出','I²S SCLK','I²S 麥克風輸入','I²S LRCK','I²S MCLK','內部 I²C SDA','內部 I²C SCL','模組 SPI CS','RS485 DIR','BOOT 啟動','相機 MCLK','UART0 TX','UART0 RX',
-'SD D0 / MISO','SD D1','SD D2','SD D3 / CS','SD CLK','SD CMD / MOSI','一般 GPIO','模組 GPIO','一般 GPIO','一般 GPIO','側排擴充','側排擴充','一般 GPIO','PB_OUT','PORT.A · 黃','PORT.A · 白']
-const fixed={GND:'接地',HVIN:'外部電源輸入','3V3':'3.3 V 電源','5V':'5 V 電源',BAT:'電池電源',RST:'重置 EN','485A':'RS485 差動 A','485B':'RS485 差動 B',SYS5V:'系統 5 V',EXT5V:'擴充 5 V'}
-const layouts=[
-['M5-Bus','底視圖 · 左側奇數、右側偶數，左上為第 1 腳',2,['GND',16,'GND',17,'GND','RST',18,45,19,52,5,'3V3',38,37,7,6,31,32,3,4,2,48,47,35,'HVIN',51,'HVIN','5V','HVIN','BAT']],
-['PORT.A','依板圖由上至下 · 白、黃、紅、黑',1,[54,53,'EXT5V','GND']],
-['ExtPort1','板圖下緣 · 左側為 HVIN，右側靠 LINE',5,['HVIN','GND','3V3',1,50,'GND','GND','EXT5V',0,49]],
-['ExtPort2','板圖左側 · 由上至下，485A/B 經收發器接 G20、G21、G34',1,['GND','HVIN','485A','485B',31,32]],
-['COM.X','板圖方向 · 中間留空處為模組區',2,[null,'SYS5V',46,'3V3',6,'GND',null,null,31,5,32,18,33,19]],
-['全部 GPIO','ESP32-P4 · 按編號排列，並非實體接頭順序',2,Array.from({length:55},(_,i)=>i)]]
+// Offline copy of emulator/hardware/pinmap.json, refreshed by python -m emulator.hardware.pinmap
+const boardPins=JSON.parse($('#tab5-pinmap').textContent)
+const uses=boardPins.pins.map(p=>p.purpose),fixed=boardPins.fixed,statusNames=boardPins.categories
+const layouts=boardPins.connectors.map(c=>[c.name,c.orientation,c.columns,c.cells])
+layouts.push(['全部 GPIO','ESP32-P4 · 按編號排列，並非實體接頭順序',2,boardPins.pins.map(p=>p.gpio)])
 const nav=$('#map nav'),grid=$('#diagram'),inspect=$('#inspect')
 let tabIndex=0,chosen=53
-function category(n){
- if(typeof n!=='number')return 'fixed'
- if([6,31,32,35,37,38].includes(n))return 'shared'
- return (n>=8&&n<=15||n>=20&&n<=30||[34,36].includes(n)||n>=39&&n<=44)?'used':'free'
-}
-const statusNames={fixed:'非 GPIO',used:'內建硬體占用',shared:'共用／特殊用途',free:'擴充腳位，官方圖未標示內建占用'}
+function category(n){return typeof n==='number'?boardPins.pins[n].status:'fixed'}
 function describe(n){
- let names=layouts.slice(0,5).filter(l=>l[3].includes(n)).map(l=>l[0])
- let extra=([31,32].includes(n)?'共用觸控、IMU、RTC、電流監測、音訊、相機和 I/O 擴充器，請保留 I²C 功能。':n===35?'開機取樣腳，外部電位可能改變啟動模式。':[37,38].includes(n)?'UART0 可供主控台使用。':n===6?'M5-Bus 與 COM.X 共線。':n>=39&&n<=44?'連到 microSD 卡槽。':'')
- if(n>=34&&n<=38)extra+=' ESP32-P4 復位取樣腳，請注意開機電位。'
- return (names.length?names.join(' / '):'板內訊號')+'　'+extra
+ const names=boardPins.connectors.filter(c=>c.cells.includes(n)).map(c=>c.name)
+ return (names.length?names.join(' / '):'板內訊號')+'　'+(boardPins.pins[n].note||'')
 }
 function pick(n){
  chosen=n

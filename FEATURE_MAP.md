@@ -29,6 +29,9 @@ flowchart TD
     Editor -->|管理授權及撤銷| Access["各連線的唯讀權限"]
     Snapshot --> Access
     Access -->|核對工作階段與用量| MCP["MCP 轉接器"]
+    PinMap["pinmap.json"] -->|離線副本| Editor
+    PinMap -->|腳位與接頭查詢| MCP
+    Docs["API 文件與移植限制"] --> MCP
     MCP -->|stdio| AI["AI 用戶端"]
 ```
 
@@ -119,6 +122,9 @@ flowchart TD
     Start["各平台 Start 腳本"] --> Server["server.py"]
     Server --> UI["Tab5.html"]
     Push["Git push 或手動觸發"] --> CI["GitHub Actions"]
+    CI --> Optional["三平台選用 MCP 測試"]
+    Optional --> Setup["Install-MCP 安裝器"]
+    Setup --> Catalog["獨立環境與 stdio 資源驗證"]
     CI --> Three["macOS、Windows、Ubuntu：CPython"]
     CI --> Mac["macOS：MicroPython"]
     Three --> Check
@@ -139,3 +145,7 @@ flowchart TD
 | C++ 硬體介面 | [M5Unified.h](M5Unified.h) |
 | Python 顯示、觸控、IMU 與 GPIO | [M5.py](M5.py)、[machine.py](machine.py) |
 | 安裝與相依套件檢查 | [README.md](README.md)、[check_setup.py](check_setup.py) |
+| 唯讀 MCP 工具、文件與安裝 | [轉接器](adapters/mcp_server/__main__.py)、[文件](adapters/mcp_server/docs)、[安裝程式](adapters/mcp_server/install.py) |
+| GPIO 與接頭配置 | [pinmap.json](emulator/hardware/pinmap.json)、[查詢與離線同步](emulator/hardware/pinmap.py) |
+
+更新腳位時請修改 `emulator/hardware/pinmap.json`，再從專案目錄執行 `python3 -B -m emulator.hardware.pinmap`，Windows 使用 `py -3 -B -m emulator.hardware.pinmap`。這會更新 `Tab5.html` 的內嵌副本，保留單檔離線操作。自動測試會檢查兩者一致。

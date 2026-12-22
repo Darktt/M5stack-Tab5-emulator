@@ -1,6 +1,6 @@
 # M5Stack Tab5 Emulator 架構與 MCP 開發路線圖
 
-> **開發中，已提供唯讀 MCP、跨分頁同步與斷線續接。** [安裝、測試與各階段進度](MCP.md) 列出目前可用的功能。下文保留完整目標設計，最初基準為 `main` 的 `b650630`。
+> **開發中，已提供唯讀 MCP、API 文件、腳位圖、三平台選用安裝器及事件續接。** [安裝、測試與各階段進度](MCP.md) 列出目前可用的功能。下文保留完整目標設計，最初基準為 `main` 的 `b650630`。
 
 目標是讓 AI 能協助撰寫、執行、除錯、操作虛擬硬體及驗證畫面，並為日後部署到 Tab5 實機保留介面。一般使用者仍可透過原有的啟動器和瀏覽器完成開發。
 
@@ -177,7 +177,7 @@ sequenceDiagram
 | `tab5://runtime/status`、`tab5://runtime/errors` | 執行狀態與已過濾的診斷 |
 | `tab5://docs/arduino`、`tab5://docs/micropython`、`tab5://docs/limitations` | 支援的 API、相容模式及實機差異 |
 
-資源 URI 預設相對於目前授權的工作階段。沒有指定目標或存在多個候選裝置時，要求明確選擇。
+[已實作的 7 個工具和 11 個資源](MCP.md#可查詢的資料) 包含文件、腳位圖與單點觸控。結構化錯誤資源仍在規劃中。資源 URI 預設相對於目前授權的工作階段。沒有指定目標或存在多個候選裝置時，要求明確選擇。
 
 ### Prompts
 
@@ -232,7 +232,7 @@ MCP 預設停用。目前 [Workspace](emulator/core/workspace.py) 管理個人�
 
 ## 8. 安裝與回歸測試
 
-| 平台 | 現有安裝／啟動入口 | 規劃中的選用安裝器 |
+| 平台 | 現有安裝／啟動入口 | 選用 MCP 安裝器 |
 | --- | --- | --- |
 | macOS | `Install.command`、`Start.command` | `Install-MCP.command` |
 | Windows | `Install.bat`、`Start.bat` | `Install-MCP.bat` |
@@ -240,7 +240,7 @@ MCP 預設停用。目前 [Workspace](emulator/core/workspace.py) 管理個人�
 
 MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安裝於 `.venv-mcp/`。一般安裝器不建立該環境。[MCP.md](MCP.md) 記錄客戶端設定、連線、權限、工具、疑難排解及移除方式。
 
-保留[現有 GitHub Actions 工作流程](.github/workflows/compatibility.yml)，新增獨立測試工作，讓維護者可辨認問題發生在哪一層。
+[GitHub Actions](.github/workflows/compatibility.yml) 分開執行獨立模式與選用 MCP 測試。每個平台以自己的安裝入口建立環境，再驗證 stdio、資源內容、文件範例與權限。
 
 | 測試工作 | 驗收重點 |
 | --- | --- |

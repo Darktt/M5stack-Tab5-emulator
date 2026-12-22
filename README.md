@@ -6,7 +6,7 @@
 
 [查看功能關聯圖](FEATURE_MAP.md) · 執行與預覽、虛擬硬體、檔案與草稿、安裝與測試
 
-[選用的唯讀 MCP](MCP.md) · 讓 AI 查詢執行狀態、GPIO、觸控和 IMU。一般使用可略過安裝。
+[選用的唯讀 MCP](MCP.md) · 查詢 Arduino C++ 與 MicroPython API、腳位圖、執行狀態、GPIO、觸控和 IMU。一般使用可略過安裝。
 
 ## 快速開始
 
@@ -24,6 +24,8 @@ cd M5stack-Tab5-emulator
 | macOS | 雙擊 `Install.command` | 雙擊 `Start.command` |
 | Windows 10 / 11 x64 | 雙擊 `Install.bat` | 雙擊 `Start.bat` |
 | Linux 桌面 | `sh Install.sh` | `sh Start.sh` |
+
+如需 MCP，另執行 [Install-MCP.command](Install-MCP.command)（macOS）、[Install-MCP.bat](Install-MCP.bat)（Windows）或 `sh Install-MCP.sh`（Linux）。[安裝與連線說明](MCP.md#安裝選用套件) 包含範例和移除方式。
 
 看到 `Tab5 dependency checks passed.` 表示環境檢查通過。啟動後若瀏覽器沒有自動開啟，請複製終端機顯示的完整網址，包含連接埠。使用期間保持終端機開啟，結束時按 **Ctrl+C**。
 
