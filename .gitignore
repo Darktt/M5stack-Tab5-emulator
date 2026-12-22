@@ -26,3 +26,7 @@ Desktop.ini
 
 # Private application data (may contain API keys)
 /.tab5-apps/
+
+# Optional MCP environment and private session credentials
+/.venv-mcp/
+/.tab5-mcp.json

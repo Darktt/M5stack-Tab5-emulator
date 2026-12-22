@@ -1,0 +1,217 @@
+"""Real MCP client and stdio child. Only use synthetic data in disposable servers."""
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from pydantic import AnyUrl
+
+from adapters.mcp_server import Session
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@asynccontextmanager
+async def connect(*args):
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-B", str(ROOT / "tab5_mcp.py"), *args],
+        cwd=str(ROOT / "adapters"),
+    )
+    async with (
+        stdio_client(params) as (reader, writer),
+        ClientSession(reader, writer) as client,
+    ):
+        await client.initialize()
+        yield client
+
+
+class StdioTests(unittest.IsolatedAsyncioTestCase):
+    async def test_launch(self):
+        async with connect() as client:
+            tools = (await client.list_tools()).tools
+            self.assertEqual(
+                {t.name for t in tools},
+                {
+                    "tab5_list_devices",
+                    "tab5_get_status",
+                    "tab5_get_capabilities",
+                    "tab5_list_gpio",
+                    "tab5_get_display_info",
+                    "tab5_get_events",
+                },
+            )
+            for tool in tools:
+                self.assertTrue(tool.annotations.readOnlyHint)
+                args = {}
+                if tool.name == "tab5_get_events":
+                    status = (
+                        await client.call_tool("tab5_get_status", {})
+                    ).structuredContent
+                    args = {
+                        "session_id": status["session_id"],
+                        "after": status["cursor"],
+                    }
+                result = await client.call_tool(tool.name, args)
+                self.assertFalse(result.isError)
+                self.assertIsInstance(result.structuredContent, dict)
+            caps = (
+                await client.call_tool("tab5_get_capabilities", {})
+            ).structuredContent["capabilities"]
+            self.assertFalse(caps["execute"] or caps["edit"])
+            self.assertTrue((await client.call_tool("tab5_run", {})).isError)
+            resources = (await client.list_resources()).resources
+            self.assertEqual(len(resources), 7)
+            for resource in resources:
+                result = await client.read_resource(resource.uri)
+                self.assertIn("session_id", json.loads(result.contents[0].text))
+
+    def make_server(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        shutil.copytree(
+            ROOT / "emulator",
+            root / "emulator",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        for name in ("server.py", "Tab5.html", "M5Unified.h", "M5.py", "machine.py"):
+            shutil.copy(ROOT / name, root)
+        (root / ".tab5-drafts.json").write_text('{"code":"fake-private-draft"}')
+        server = subprocess.Popen(
+            [sys.executable, "-B", "server.py", "--mcp-readonly"],
+            cwd=root,
+            env=dict(
+                os.environ, TEST_ONLY="1", PYTHONUTF8="1", MICROPYTHON="__use_cpython__"
+            ),
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(server.wait, timeout=10)
+        self.addCleanup(server.terminate)
+        url = next(
+            line.strip()
+            for line in server.stdout
+            if line.startswith("http://127.0.0.1:")
+        )
+        path = root / ".tab5-mcp.json"
+        session = Session.attach(path)
+        http = build_opener(ProxyHandler({}))
+        with http.open(url, timeout=3) as page:
+            html = page.read().decode()
+        key = re.search(r"const key='([a-f0-9]{64})'", html)[1]
+        read_key = session.headers["X-Tab5-Read"]
+        self.assertNotIn(read_key, html)
+
+        def post(route, body="", token=key):
+            headers = {"Origin": url, "X-Key": token}
+            if route == "/pins":
+                headers["X-Input-Revision"] = str(session.snapshot()["input_revision"])
+            return http.open(
+                Request(url + route, body.encode(), headers=headers),
+                timeout=5,
+            )
+
+        with self.assertRaises(HTTPError) as denied:
+            post("/stop", token=read_key)
+        self.assertEqual(denied.exception.code, 403)
+        denied.exception.close()
+        return path, session, post, key, read_key
+
+    async def test_attach(self):
+        path, session, post, key, read_key = await asyncio.to_thread(self.make_server)
+        async with connect("--attach", str(path)) as client:
+            code = """from machine import Pin
+import time
+print('fake-secret-log')
+while True:
+    Pin(54,Pin.OUT).value(Pin(53,Pin.IN).value())
+    time.sleep_ms(25)
+"""
+            cursor = session.snapshot()["cursor"]
+            with post("/py", code) as run:
+                try:
+                    self.assertEqual(run.readline().strip(), b"@ready")
+                    pins = [-1] * 55
+                    pins[53] = 1
+                    data = " ".join(
+                        map(str, [1, 325, 190, 0.5, -0.25, 1, 10, 20, -30, *pins])
+                    )
+                    with post("/pins", data):
+                        pass
+                    for _ in range(50):
+                        status = (
+                            await client.call_tool("tab5_get_status", {})
+                        ).structuredContent
+                        if status["gpio"]["outputs"].get("54") == 1:
+                            break
+                        await asyncio.sleep(0.03)
+                    self.assertEqual(status["session_id"], session.session_id)
+                    self.assertEqual(
+                        status["gpio"], {"inputs": {"53": 1}, "outputs": {"54": 1}}
+                    )
+                    self.assertEqual(
+                        status["touch"], {"pressed": True, "x": 325, "y": 190}
+                    )
+                    imu = await client.read_resource(AnyUrl("tab5://hardware/imu"))
+                    self.assertEqual(
+                        json.loads(imu.contents[0].text)["imu"]["gyro_dps"],
+                        [10, 20, -30],
+                    )
+                    args = {"session_id": session.session_id, "after": cursor}
+                    events = (
+                        await client.call_tool("tab5_get_events", args)
+                    ).structuredContent
+                    self.assertFalse(events["reset"])
+                    self.assertTrue(
+                        {
+                            "runtime.started",
+                            "gpio.changed",
+                            "imu.changed",
+                            "touch.changed",
+                        }
+                        <= {e["type"] for e in events["events"]}
+                    )
+                    self.assertTrue(
+                        (
+                            await client.call_tool(
+                                "tab5_get_events", {**args, "session_id": "other"}
+                            )
+                        ).isError
+                    )
+                    for value in (
+                        key,
+                        read_key,
+                        "fake-private-draft",
+                        "fake-secret-log",
+                        "import time",
+                    ):
+                        self.assertNotIn(value, json.dumps(events))
+                finally:
+                    post("/stop").close()
+            self.assertEqual(session.snapshot()["status"]["state"], "idle")
+        # A new stdio process can resume the same authorized simulator.
+        async with connect("--attach", str(path)) as client:
+            resumed = (
+                await client.call_tool(
+                    "tab5_get_events", {**args, "after": events["cursor"]}
+                )
+            ).structuredContent
+            self.assertIn("runtime.stopped", [e["type"] for e in resumed["events"]])
+            self.assertTrue(all(e["seq"] > events["cursor"] for e in resumed["events"]))
+        # Closing the adapter must leave the user-owned simulator running.
+        self.assertEqual(session.snapshot()["device"]["session_id"], session.session_id)

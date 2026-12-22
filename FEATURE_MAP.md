@@ -9,9 +9,10 @@
 ```mermaid
 flowchart TD
     Editor["程式碼編輯器"] -->|執行| Server["本機服務 server.py"]
-    Server -->|POST /cpp| Cpp["C++17 編譯器"]
+    Server -->|POST /cpp 或 /py| Manager["RuntimeManager"]
+    Manager -->|C++| Cpp["C++17 編譯器"]
     Cpp -->|編譯成功| Native["本機程式 + M5Unified.h"]
-    Server -->|POST /py| Runtime{"找到 MicroPython？"}
+    Manager -->|Python| Runtime{"找到 MicroPython？"}
     Runtime -->|是| Micro["MicroPython"]
     Runtime -->|否| Compat["CPython 相容模式"]
     Micro --> Py["使用者程式 + M5.py、machine.py"]
@@ -24,11 +25,16 @@ flowchart TD
     Cpp -->|編譯失敗| Error["錯誤訊息"]
     Stream -->|執行失敗| Error
     Error -->|點選含行號的訊息| Editor
+    Manager --> Snapshot["執行狀態與硬體快照"]
+    Snapshot -->|選用的本機唯讀連線| MCP["MCP 轉接器"]
+    MCP -->|stdio| AI["AI 用戶端"]
 ```
 
 - **執行與停止**：本機服務一次執行一個程式。按「停止」會送出 `POST /stop`。再次執行會取代先前的程式，單次執行上限為 120 秒。
 - **錯誤定位**：編輯器依 `Tab5.ino` 或 `main.py` 的行號跳轉並標示出錯行。若原始碼已修改，請重新執行以取得相符的行號。
 - **首頁示範**：水平儀、觸控板、計時器和音階由瀏覽器直接執行。切回首頁會停止目前的使用者程式。
+
+- [唯讀 MCP](MCP.md) 由使用者選擇啟用。Attach 只分享指定服務的狀態，Launch 建立獨立空白裝置。
 
 ## 虛擬硬體
 
@@ -39,7 +45,9 @@ flowchart LR
     Map["實機腳位圖"] -->|選擇編號與方向| Panel["虛擬 GPIO 面板"]
     Panel -->|輸入 HIGH 或 LOW| State
     State -->|啟動時 X-Pins| Data["執行目錄的 pins 檔"]
-    State -->|執行中 POST /pins| Data
+    State -->|POST /pins 檢查輸入版本| Shared["共用面板狀態"]
+    Shared -->|執行中| Data
+    Shared -->|SSE 快照| Panel
     Data -->|模擬 API 讀取| Program["C++ 或 Python 程式"]
     Program -->|數位輸出指令| Panel
     Program -->|繪圖指令| Display["模擬螢幕"]
@@ -69,7 +77,11 @@ flowchart TD
     Browser --> Editor["依副檔名切換編輯器"]
     Local --> Editor
     Editor -->|自動儲存| Draft["每種語言各一份草稿"]
-    Draft -->|本機服務 POST /draft| Disk[".tab5-drafts.json"]
+    Draft -->|POST /draft| Compare{"草稿版本一致？"}
+    Compare -->|是| Disk[".tab5-drafts.json"]
+    Compare -->|否| Conflict["保留本頁修改並比較版本"]
+    Disk -->|SSE 版本通知| Other["其他分頁"]
+    Other -->|沒有未儲存修改時| Refresh["讀取新草稿"]
     Draft -->|直接開啟 HTML| Storage["瀏覽器 localStorage"]
     Editor -->|儲存| Current{"本次已選定檔案？"}
     Current -->|是| Write["寫回目前檔案"]

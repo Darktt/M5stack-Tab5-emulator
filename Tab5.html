@@ -99,8 +99,27 @@ main{border-radius:20px}
 @media(max-width:340px){#workspace>.row:first-child{grid-template-columns:1fr 1fr}}
 @media(max-height:645px){#workspace{position:static}}
 </style>
+<style>
+#syncStatus{color:#18695e;font-size:13px}
+#syncStatus.offline,#conflict{color:#9a321d}
+#conflict{margin:10px 0;padding:10px 12px;border-radius:10px;border:1px solid #dea46a;background:#fff6e7}
+#conflict button{margin:4px;font-size:13px}
+#compare{border:0;border-radius:16px;width:min(92vw,1000px);color:inherit;padding:22px}
+#compare::backdrop{background:#10213380}
+#compare pre{font:13px/1.55 monospace;max-height:38vh;overflow:auto;color:#d7edf4;background:#102133;padding:12px;border-radius:9px}
+#compare .changes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:12px}
+#compare .changes>div{min-width:0}
+#compare mark{color:inherit;background:#914a2f}
+</style>
 <article id="workspace"><div class="row"><strong>程式</strong><select id="examples"><option>Arduino C++</option><option>MicroPython</option></select><input hidden type="file" id="file" accept=".ino,.py"><button id="open">開啟檔案</button><button id="save">儲存</button><button id="saveAs">另存新檔</button><button id="reset">還原範例</button></div>
-<div class="row" style="margin-top:12px;font-size:13px"><strong id="filename" style="overflow-wrap:anywhere"></strong><span id="fileStatus" role="status"></span><small role="status" id="fileNote"></small></div><script type="application/octet-stream" id="savedData">__DRAFT_DATA__</script><div id="source"><div id="numbers" aria-hidden="true"><pre></pre></div><textarea aria-label="程式碼" spellcheck="false" autocapitalize="off" wrap="off"></textarea><div hidden id="marker"></div></div>
+<div class="row" style="margin-top:12px;font-size:13px"><strong id="filename" style="overflow-wrap:anywhere"></strong><span id="syncStatus" hidden role="status"></span><span id="fileStatus" role="status"></span><small role="status" id="fileNote"></small></div><script type="application/octet-stream" id="savedData">__DRAFT_DATA__</script><div id="conflict" hidden role="alert">其他分頁已更新草稿。已暫停自動儲存，保留本頁修改。<button id="review">比較版本</button></div>
+<dialog id="compare" aria-labelledby="compareTitle">
+<strong id="compareTitle">比較草稿版本</strong>
+<p>橘色標出同一行的不同內容。選擇版本會套用兩種語言的草稿，不會寫入原始檔。</p>
+<div id="diff"></div>
+<div class="row"><button id="cancelReview">繼續編輯</button><button id="useRemote">載入其他分頁版本</button><button id="useMine">以本頁版本更新草稿</button></div>
+</dialog>
+<div id="source"><div id="numbers" aria-hidden="true"><pre></pre></div><textarea aria-label="程式碼" spellcheck="false" autocapitalize="off" wrap="off"></textarea><div hidden id="marker"></div></div>
 <div class="row" style="margin-bottom:10px"><button id="appExample">載入網頁範例</button><a id="appUrl" hidden target="_blank" rel="noopener noreferrer" style="color:#086757;font-weight:600">開啟應用網頁 ↗</a></div>
 <div class="row"><button id="run">▶ 執行</button><button id="stop">停止</button><small id="status"></small></div>
 <pre id="log" style="white-space:pre-wrap;max-height:120px;overflow:auto"></pre>
@@ -246,9 +265,55 @@ function snapshot(){
  for(let [n,p] of ports)if(p.input)pins[n]=p.v
  return [+finger.down,finger.x,finger.y,...axes.map(a=>a.value),...pins].join(' ')
 }
-function post(path,body=''){return fetch('/'+path,{method:'POST',headers:{'X-Key':key,'X-Pins':snapshot()},body})}
-let pending=Promise.resolve()
-function sendPins(){if(!native)return;let data=snapshot(),id=serial;pending=pending.then(()=>id===serial?post('pins',data):null).catch(()=>info.textContent='輸入傳送失敗')}
+let runID=null,applying=true,inputRevision=0,pending=Promise.resolve(),queued=0,panelEpoch=0,lastState=null
+function post(path,body='',headers={}){
+ return fetch('/'+path,{method:'POST',headers:{'X-Key':key,...headers},body})
+}
+function outputPins(){return [...ports].filter(([,p])=>!p.input).map(([n])=>n)}
+function applyPanel(state,force=false){
+ if(!state||!state.imu||state.input_revision<inputRevision)return
+ outputs=state.gpio.outputs
+ if(!force&&(queued||state.input_revision===inputRevision)){lights();return}
+ applying=true
+ try{
+  inputRevision=state.input_revision
+  const inputs=state.gpio.inputs,out=state.output_pins
+  if(ports.size!==Object.keys(inputs).length+out.length||
+     [...ports].some(([n,p])=>p.input?!(n in inputs):!out.includes(n))){
+   ports.clear();$('#ports').replaceChildren();$('#add').disabled=false
+   for(const n of Object.keys(inputs))addPin(+n)
+   for(const n of out)addPin(n,false)
+  }
+  for(const [n,p] of ports)if(p.input)p.v=inputs[n]
+  const values=[...state.imu.accel_g,...state.imu.gyro_dps]
+  axes.forEach((a,i)=>{a.value=values[i];a.oninput()})
+  if(pointer===null){
+   const t=state.touch
+   finger={x:t.x,y:t.y,down:t.pressed}
+   $('#coord').textContent=t.pressed?'X '+t.x+'　Y '+t.y:'觸控待命'
+  }
+  lights();pick(chosen)
+ }finally{applying=false}
+}
+function sendPins(){
+ if(!local||applying)return
+ const data=snapshot(),out=outputPins(),epoch=panelEpoch
+ queued++
+ pending=pending.then(async()=>{
+  if(epoch!==panelEpoch)return
+  const r=await post('pins',data,{'X-Input-Revision':String(inputRevision),'X-Outputs':JSON.stringify(out)})
+  if(!r.ok&&r.status!==409)throw Error()
+  const state=await r.json()
+  if(!lastState||lastState.cursor<=state.cursor)lastState=state
+  if(r.status===409){
+   panelEpoch++;applyPanel(lastState,true)
+   info.textContent='其他分頁已更改硬體，已同步最新狀態，請重試'
+  }else inputRevision=state.input_revision
+ }).catch(()=>{
+  panelEpoch++;applyPanel(lastState,true)
+  info.textContent='硬體輸入未送達，請重新操作'
+ }).finally(()=>{if(!--queued)applyPanel(lastState)})
+}
 function handleTouch(e,a,b,down){
  if(down&&pointer===null){pointer=e.pointerId;c.setPointerCapture(pointer)}
  if(pointer!==e.pointerId)return
@@ -258,7 +323,7 @@ function handleTouch(e,a,b,down){
 function release(e){if(pointer!==null&&(!e||pointer===e.pointerId)){pointer=null;finger.down=false;$('#coord').textContent='觸控待命';sendPins()}}
 c.onlostpointercapture=release
 window.addEventListener('blur',()=>release())
-function stopLab(msg='已停止'){clearAppLink();serial++;if(native){native=false;post('stop').catch(()=>{})}release();outputs={};lights();info.textContent=msg}
+function stopLab(msg='已停止'){clearAppLink();serial++;if(native){native=false;if(runID!==null)post('stop','',{'X-Run-ID':runID}).catch(()=>{});runID=null}release();outputs={};lights();info.textContent=msg}
 function rgb(n){if(index===1)return "#"+(n&16777215).toString(16).padStart(6,"0");return 'rgb('+[(n>>11)*255/31,((n>>5)&63)*255/63,(n&31)*255/31].join(',')+')'}
 const gutter=$('#numbers'),marker=$('#marker'),logBox=$('#log')
 let selectedLine=0,runSource='',lineCount=0
@@ -339,7 +404,7 @@ function line(s){
   $('#appUrl').hidden=false
   return
  }
-s=s.replace(/\r$/,'');if(s==='@ready'){ready=true;info.textContent='執行中';sendPins();return}
+s=s.replace(/\r$/,'');if(s==='@ready'){ready=true;info.textContent='執行中';return}
 let [k,...args]=s.split(' '),[a,b,d,e,f]=args.map(Number)
 if(k==='@b')box(0,0,1280,720,rgb(a),0)
 else if(k==='@r')box(a,b,d,e,rgb(f),0)
@@ -353,7 +418,12 @@ if(!local){info.textContent='請先啟動本機服務，再從新開的網頁執
 stopLab();show(5);native=true;outputs={};resetLog()
 let id=++serial;info.textContent='準備執行…'
 try{
-let res=await post(index===0?'cpp':'py',editor.value)
+await pending
+if(id!==serial)return
+let res=await post(index===0?'cpp':'py',editor.value,{'X-Pins':snapshot(),'X-Shared-Panel':'1'})
+const started=res.headers.get('X-Run-ID')
+if(id!==serial){if(started)post('stop','',{'X-Run-ID':started}).catch(()=>{});return}
+runID=started
 if(!res.ok)throw Error('請重新開啟本機服務')
 let buf=''
 for await(let chunk of res.body.pipeThrough(new TextDecoderStream())){
@@ -364,7 +434,8 @@ if(id===serial){if(buf)line(buf);clearAppLink();if(!ready||/^Exit -?[1-9]\d*$/.t
 }
 const defaults=['Tab5.ino','main.py'],names=defaults.slice(),ext=['.ino','.py'],storageKey='tab5.drafts.v1'
 const fileStatus=$('#fileStatus')
-let saveTimer,revision=0,dirty=false
+let saveTimer,revision=0,dirty=false,saving=false,conflict=false
+let baseRevision=Number('__CODE_REVISION__'),remoteRevision=baseRevision,reviewed=null
 function statusFile(s,fail=false){
  fileStatus.textContent=s;fileStatus.style.color=fail?'#b42330':'#18695e'
  $('#filename').textContent=names[index]
@@ -380,22 +451,89 @@ function restore(){
 }
 function queueSave(){
  clearTimeout(saveTimer);dirty=true;revision++
+ if(conflict)return
  statusFile('儲存中…')
  saveTimer=setTimeout(flush,350)
 }
+function flagConflict(){
+ conflict=true;$('#conflict').hidden=false
+ statusFile('草稿版本衝突',true)
+}
 async function flush(){
  clearTimeout(saveTimer)
- if(!dirty)return
- const rev=revision,body=JSON.stringify({code:draft,names,index,rev,session})
+ if(!dirty||saving||conflict)return
+ const rev=revision,body=JSON.stringify({code:draft,names,index,base:baseRevision})
+ saving=true
+ let retry=false
  try{
- if(local){
- const r=await fetch('/draft',{method:'POST',headers:{'X-Key':key},body,keepalive:new Blob([body]).size<60000})
- if(!r.ok)throw Error()
- }else localStorage.setItem(storageKey,body)
- if(rev===revision){dirty=false;statusFile('草稿已自動儲存 · '+new Date().toLocaleTimeString())}
- }catch{if(rev===revision)statusFile('自動儲存失敗，請另存新檔',true)}
+  if(local){
+   const r=await fetch('/draft',{method:'POST',headers:{'X-Key':key},body,keepalive:new Blob([body]).size<60000})
+   if(r.status===409){flagConflict();return}
+   if(!r.ok)throw Error()
+   baseRevision=(await r.json()).code_revision
+  }else localStorage.setItem(storageKey,body)
+  if(rev===revision){dirty=false;statusFile('草稿已自動儲存 · '+new Date().toLocaleTimeString())}
+ }catch{
+  statusFile('自動儲存失敗，保留本頁修改',true)
+  retry=local
+ }finally{
+  saving=false
+  if(!conflict&&dirty&&(retry||rev!==revision))saveTimer=setTimeout(flush,retry?3000:0)
+  if(!dirty&&remoteRevision>baseRevision)syncDraft().catch(()=>{})
+ }
 }
-const session=Date.now()+'-'+Math.random()
+async function latestDraft(){
+ const response=await post('draft/read')
+ if(!response.ok)throw Error()
+ return response.json()
+}
+function loadDraft({draft:x,code_revision:version}){
+ for(let i=0;i<2;i++){
+  if(draft[i]!==x.code[i]||names[i]!==x.names[i])handles[i]=versions[i]=null
+ }
+ baseRevision=version;dirty=conflict=false;$('#conflict').hidden=true
+ draft=x.code;names.splice(0,2,...x.names);index=x.index;$('#examples').selectedIndex=index
+ if(editor.value!==draft[index]){editor.value=draft[index];numbering()}
+ statusFile('已同步草稿 · 版本 '+version)
+}
+async function syncDraft(){
+ if(dirty||saving||remoteRevision<=baseRevision)return
+ const result=await latestDraft()
+ if(!dirty&&!saving&&result.code_revision>baseRevision)loadDraft(result)
+}
+$('#review').onclick=async()=>{
+ try{
+  reviewed=await latestDraft()
+  const diff=$('#diff');diff.replaceChildren()
+  for(let i=0;i<2;i++){
+   const other=reviewed.draft
+   if(draft[i]===other.code[i]&&names[i]===other.names[i])continue
+   const group=document.createElement('div');group.className='changes'
+   const rows=[draft[i],other.code[i]].map(s=>s.split('\n'))
+   for(let side=0;side<2;side++){
+    const column=document.createElement('div'),pre=document.createElement('pre')
+    column.textContent=side?'其他分頁 · '+other.names[i]:'本頁 · '+names[i]
+    rows[side].forEach((line,n)=>{
+     const el=document.createElement(line===rows[1-side][n]?'span':'mark')
+     el.textContent=(n+1)+'  '+line+'\n';pre.append(el)
+    })
+    column.append(pre);group.append(column)
+   }
+   diff.append(group)
+  }
+  if(!diff.children.length)diff.textContent='程式與檔名相同，只有選取的語言或版本不同。'
+  $('#compare').showModal()
+ }catch{statusFile('無法取得最新草稿，請稍後再試',true)}
+}
+$('#cancelReview').onclick=()=>$('#compare').close()
+$('#useRemote').onclick=()=>{
+ $('#compare').close();loadDraft(reviewed)
+ syncDraft().catch(()=>statusFile('同步失敗，請稍後再試',true))
+}
+$('#useMine').onclick=()=>{
+ $('#compare').close();baseRevision=reviewed.code_revision;conflict=false;$('#conflict').hidden=true
+ flush()
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)flush()})
 window.addEventListener('pagehide',()=>{if(dirty)flush()})
 window.addEventListener('beforeunload',e=>{if(dirty){flush();e.preventDefault();e.returnValue=true}})
@@ -589,5 +727,46 @@ function drawMap(i){
 }
 layouts.forEach(([label],i)=>{let b=document.createElement('button');b.textContent=label;b.onclick=()=>drawMap(i);nav.append(b)})
 drawMap(0)
-$('#zero').click();addPin(53);addPin(54,false);restore();mode()
+// Fetch supports the editor's private header and explicit SSE resume cursor.
+async function watchEvents(){
+ const badge=$('#syncStatus')
+ let cursor=null,delay=500
+ badge.hidden=false
+ for(;;){
+  const controller=new AbortController()
+  let watchdog
+  function arm(){clearTimeout(watchdog);watchdog=setTimeout(()=>controller.abort(),15000)}
+  try{
+   arm()
+   const headers={'X-Key':key}
+   if(cursor!==null)headers['Last-Event-ID']=String(cursor)
+   const r=await fetch('/events',{method:'POST',headers,signal:controller.signal})
+   if(r.status===403){badge.textContent='工作階段已失效，請另存後重新開啟';return}
+   if(!r.ok)throw Error()
+   let buf=''
+   for await(const chunk of r.body.pipeThrough(new TextDecoderStream())){
+    arm();buf+=chunk
+    const frames=buf.split('\n\n');buf=frames.pop()
+    for(const part of frames){
+     const data=part.split('\n').find(v=>v.startsWith('data: '))
+     if(!data)continue
+     const frame=JSON.parse(data.slice(6)),state=frame.snapshot
+     remoteRevision=state.code_revision
+     await syncDraft()
+     if(!lastState||lastState.cursor<=state.cursor){
+      lastState=state
+      if(state.imu)applyPanel(state,!queued&&(cursor===null||frame.reset))
+      else if(!queued)sendPins()
+     }
+     cursor=frame.cursor;delay=500
+     badge.classList.remove('offline');badge.textContent='已連線'
+    }
+   }
+  }catch{}finally{clearTimeout(watchdog);controller.abort()}
+  badge.classList.add('offline');badge.textContent='同步中斷，重新連線中…'
+  await new Promise(resolve=>setTimeout(resolve,delay));delay=Math.min(8000,delay*2)
+ }
+}
+$('#zero').click();addPin(53);addPin(54,false);restore();mode();applying=false
+if(local)watchEvents()
 </script></html>
