@@ -207,6 +207,27 @@ flowchart LR
 
 截圖需附上 `run_id`、`frame_id`、寬高與方向，避免把上一輪的畫面誤當成目前結果。高頻更新可以合併，觸控按下與放開不可丟失。首階段只保證受測程式的顯示區，瀏覽器工具列和首頁示範另行評估。
 
+### 階段 8 第 1 段 · 離線裝置選擇
+
+[DeviceSession](emulator/devices/__init__.py) 只向呼叫者提供的裝置清單查詢。這一段沒有 USB 或 Wi-Fi 探索器，也沒有新增 MCP 工具。既有瀏覽器、CLI 和 AI 模式仍使用原本的虛擬裝置。可用現有的 `RuntimeManager.snapshot` 或 `Lab.snapshot` 建立唯讀轉接器。
+
+```python
+from emulator.devices import DeviceSession, VirtualTab5
+
+virtual = VirtualTab5(runtime.snapshot)
+session = DeviceSession(lambda: [virtual])
+devices = session.discover()
+session.select("tab5-0")
+if "imu" in session.capabilities():
+    imu = session.read("imu")  # 需已有輸入資料
+session.disconnect()
+```
+
+- `discover()` 只列出已連線裝置的識別碼、型號和虛擬標記，即使只有一台也需明確選擇。`status()` 回報連線狀態與目前選定的識別碼。未知識別碼回報 `not_found`，空白或重複識別碼回報 `invalid_device_id`。選擇失敗會清除舊目標。
+- `capabilities()` 列出此介面支援的唯讀資料。虛擬裝置可讀 GPIO、IMU 與單點觸控。未選定、功能不支援、連線中斷與一般讀取失敗分別由 `DeviceError.reason` 回報 `not_selected`、`unsupported`、`disconnected`、`failed`。
+- 同一連線必須持續提供同一個轉接器物件。同步呼叫時重新核對清單，讀取完成後也會再核對。若裝置消失、換成同名的新物件，或讀取時發生 `ConnectionError`，便作廢舊選擇，不回傳過期資料。需重新選定才可繼續，不自動切換裝置。沒有背景監聽或並行操作支援。
+- [離線測試](tests/test_devices.py) 使用記憶體內的假裝置與虛擬硬體快照。執行 `python3 -B -m unittest discover -s tests -p test_devices.py -v` 即可，不需要 Docker 或實機。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
