@@ -263,6 +263,18 @@ session.disconnect()
 
 執行 `python3 -B -m unittest discover -s tests -p test_deployment.py -v` 重跑[部署測試](tests/test_deployment.py)。這些案例沒有編譯 Arduino、驗證實機韌體格式、執行 MicroPython、重置裝置或存取實體儲存媒體。模擬授權與摘要核對不能取代實機身分認證或韌體簽章驗證。
 
+### 階段 8 第 5 段 · 離線 Serial Monitor
+
+[SerialMonitor 與 SerialLog](emulator/devices/serial_monitor.py) 在模擬 USB Serial 或 Wi-Fi 通道上使用 `identify`、`serial_status` 和 `serial_logs`。先明確選擇裝置，確認支援 `serial_monitor`，再由可信任呼叫端以 `approve(stream)` 核准讀取該裝置、語言與執行輪次的日誌。回傳值必須為 `True`。唯讀硬體查詢不會取得日誌權限。
+
+1. 每次執行建立獨立的 `SerialLog(run_id, language)`，使用新的執行識別碼與 `cpp` 或 `py`。只將序列輸出位元組交給 `feed()`，不要混入模擬器繪圖、GPIO 或錯誤通道。支援分段 UTF-8、LF、CRLF、空白行。`finish()` 會送出最後尚未換行的內容，`finish(failed=True)` 可模擬執行失敗。
+2. 裝置端只在記憶體保留最近 128 行，每行最多 256 位元組。每個監視器獨立追蹤游標，`read()` 每次最多讀取兩行。`dropped` 表示已被覆蓋而無法讀取的行數。空頁且 `eof=False` 表示尚無新行。末頁的 `failure` 可回報 `runtime_failed`，讀完末頁後自動關閉，也可手動 `close()`。
+3. 逾時回報 `timeout`，保留游標供手動重讀。超長行、無效編碼、錯誤回應、重跑、重新選擇或斷線會使監視器失效。換機時丟棄延遲回應，不自動切換到其他裝置。重新開啟需再次授權。
+
+[離線測試](tests/test_serial_monitor.py) 執行[固定雙語範例](examples/SerialMonitor/)。C++17 測試用 `TAB5_MONITOR_TEST` 啟用範例內的 Serial 輸出轉接器，MicroPython 由原生直譯器執行。缺少對應工具時會略過該語言的輸出測試。以 `python3 -B -m unittest discover -s tests -p test_serial_monitor.py -v` 重跑。
+
+本段採同步輪詢，不開啟實體串列埠，沒有新增瀏覽器、CLI 或 MCP 日誌入口。一般模擬器與 Docker 的繪圖協定維持原狀。讀取結果包含原始文字，未自動遮蔽敏感資料，請勿在範例中輸出憑證或真實金鑰。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
