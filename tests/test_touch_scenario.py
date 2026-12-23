@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import time
 import unittest
 from io import BytesIO
@@ -10,6 +9,7 @@ from pathlib import Path
 
 from adapters.cli.__main__ import wait_for_display
 from emulator.sandbox.lab import Lab
+from tests.sandbox_scenario import running_sketch
 
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "TouchDisplayTest"
@@ -18,18 +18,6 @@ SKETCHES = {"cpp": "TouchDisplayTest.ino", "py": "main.py"}
 
 def scenario():
     return json.loads((EXAMPLE / "scenario.json").read_text(encoding="utf-8"))
-
-
-def container_exists(backend, name):
-    # Include stopped containers, and ignore concurrent sessions.
-    result = subprocess.run(
-        [*backend.cli, "ps", "-aq", "--filter", f"name=^/{name}$"],
-        env=backend.env,
-        capture_output=True,
-        check=True,
-        timeout=10,
-    )
-    return bool(result.stdout.strip())
 
 
 @unittest.skipUnless(os.getenv("TAB5_TEST_SANDBOX") == "1", "Requires Linux Docker")
@@ -56,40 +44,26 @@ class TouchScenarioTests(unittest.TestCase):
 
         code = (EXAMPLE / SKETCHES[language]).read_text(encoding="utf-8")
         button = tuple(case["button"])
-        with Lab() as lab:
-            revision = lab.set_code(language, code, 0)["code_revision"]
-            cursor = lab.snapshot()["cursor"]
-            started = lab.start("run", revision)
-            self.assertEqual(started["status"], "running", started)
-            run = started["run_id"]
-            with lab.lock:
-                self.assertIsNotNone(lab.job, lab.last)
-                name = lab.job.name
-            try:
-                self.assertTrue(container_exists(lab.backend, name), "Missing live container")
-                frame_id, previous = self.check_frame(
-                    lab, run, cursor, case["timeout_ms"], 0, button,
-                    case["initial_rgb"], f"{language} initial",
+        with Lab() as lab, running_sketch(self, lab, language, code) as (run, cursor):
+            frame_id, previous = self.check_frame(
+                lab, run, cursor, case["timeout_ms"], 0, button,
+                case["initial_rgb"], f"{language} initial",
+            )
+            for index, step in enumerate(case["steps"], start=1):
+                stage = f"{language} step {index} tap {step['tap']}"
+                if index > 1:
+                    # Both sketches sample release in a 10 ms polling loop.
+                    time.sleep(0.1)
+                pressed = lab.tap(*step["tap"], duration_ms=step["duration_ms"])
+                self.assertEqual(pressed["run_id"], run, stage)
+                self.assertFalse(lab.snapshot()["touch"]["pressed"], stage)
+                frame_id, current = self.check_frame(
+                    lab, run, pressed["cursor"], case["timeout_ms"], frame_id,
+                    button, step["expected_rgb"], stage,
                 )
-                for index, step in enumerate(case["steps"], start=1):
-                    stage = f"{language} step {index} tap {step['tap']}"
-                    if index > 1:
-                        # Both sketches sample release in a 10 ms polling loop.
-                        time.sleep(0.1)
-                    pressed = lab.tap(*step["tap"], duration_ms=step["duration_ms"])
-                    self.assertEqual(pressed["run_id"], run, stage)
-                    self.assertFalse(lab.snapshot()["touch"]["pressed"], stage)
-                    frame_id, current = self.check_frame(
-                        lab, run, pressed["cursor"], case["timeout_ms"], frame_id,
-                        button, step["expected_rgb"], stage,
-                    )
-                    changed = ImageChops.difference(previous, current).getbbox()
-                    self.assertEqual(changed, button, f"{stage}: unexpected change bounds")
-                    previous = current
-            finally:
-                if lab.snapshot()["status"]["run_id"] == run:
-                    lab.stop(run)
-                self.assertFalse(container_exists(lab.backend, name), f"Leaked container {name}")
+                changed = ImageChops.difference(previous, current).getbbox()
+                self.assertEqual(changed, button, f"{stage}: unexpected change bounds")
+                previous = current
 
     def test_replay_twice(self):
         case = scenario()
