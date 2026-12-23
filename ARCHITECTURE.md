@@ -238,6 +238,15 @@ session.disconnect()
 
 [離線測試](tests/test_usb_serial.py) 以位元組模擬請求和回應。執行 `python3 -B -m unittest discover -s tests -p test_usb_serial.py -v` 即可。不使用主機序列埠、USB 掃描或 pySerial。協定僅供測試，尚未驗證韌體、真實傳輸時限或裝置身分認證。
 
+### 階段 8 第 3 段 · 模擬 Wi-Fi
+
+[WifiDiscovery](emulator/devices/wifi.py) 只讀取呼叫者提供的記憶體公告。每個 `SimulatedEndpoint` 代表一次連線，包含型號、序號、IPv4 位址與連接埠、到期時間及模擬回應函式。可更新同一物件的 `expires_at` 續期，重新連線必須換新物件。測試用手動時鐘推進時間，不開啟 socket 或掃描區域網路。
+
+- 探索和選擇不發送封包。略過離線、過期、型號不符或序號與位址格式無效的公告。重複序號回報 `invalid_device_id`，多份公告共用同一位址與連接埠時回報 `ambiguous_endpoint`。
+- 選定後首次查詢才進行 `identify`。Wi-Fi 與 USB Serial 共用[唯讀協定](emulator/devices/_protocol.py)，支援 `imu`、`gpio`、`touch` 的交集。Wi-Fi 每次以一個 UTF-8 JSON 資料包模擬請求，回應最多 4096 位元組。另核對來源位址、連接埠和連線識別碼 `session`，避免重連時誤收舊回應。
+- 遺失單一封包（回應為 `None`）回報 `failed`，不自動重試。來源或請求資訊不符回報 `invalid_response`。離線、公告到期、位址變更、端點替換或裝置身分不符會中止操作並清除選擇。重新選擇後才能繼續。
+- [離線測試](tests/test_wifi.py) 可用 `python3 -B -m unittest discover -s tests -p test_wifi.py -v` 重跑。此模型沒有實際 Wi-Fi 配對、網路探索、加密或身分認證。`session` 只用來比對回應。未驗證真實網路時序或 Tab5 韌體。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
