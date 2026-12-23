@@ -103,6 +103,7 @@ jobs:
         run: |
           ./Install-MCP.sh
           .venv-mcp/bin/python -B -m unittest discover -s adapters/mcp_server/tests -p test_ai.py -v
+          .venv-mcp/bin/python -B -m unittest discover -s tests -p test_cli.py -v
       - name: Check container cleanup
         if: always()
         run: |

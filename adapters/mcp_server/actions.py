@@ -2,7 +2,6 @@
 
 import base64
 import json
-import time
 from typing import Literal
 
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
@@ -119,11 +118,4 @@ def register_actions(mcp, lab, readonly):
         x: StrictInt, y: StrictInt, duration_ms: StrictInt = 100
     ) -> dict[str, object]:
         """Hold the point for 20..2000 ms and release it."""
-        if not 20 <= duration_ms <= 2000:
-            raise ValueError("Invalid duration")
-        pressed = lab.touch(x, y)
-        try:
-            time.sleep(duration_ms / 1000)
-        finally:
-            lab.touch()
-        return pressed
+        return lab.tap(x, y, duration_ms)

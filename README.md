@@ -29,6 +29,30 @@ cd M5stack-Tab5-emulator
 
 看到 `Tab5 dependency checks passed.` 表示環境檢查通過。啟動後若瀏覽器沒有自動開啟，請複製終端機顯示的完整網址，包含連接埠。使用期間保持終端機開啟，結束時按 **Ctrl+C**。
 
+## 無頭命令列
+
+CLI 使用本機 Linux Docker 引擎執行程式，支援 UTF-8 的 Arduino C++（`.ino`、`.cpp`）及 MicroPython（`.py`）。只需安裝 Pillow，無須安裝 MCP SDK、啟動瀏覽器或開啟 MCP 連線。執行環境沿用 [AI 沙箱的 Docker 條件](MCP.md#ai-沙箱)。
+
+在專案根目錄執行以下 macOS／Linux 指令。Windows 請用 `py -3` 建立環境，並以 `.venv/Scripts/python.exe` 執行後續指令。
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install 'Pillow>=10.1'
+.venv/bin/python -B -m emulator.sandbox.docker
+
+.venv/bin/python -B -m adapters.cli examples/TouchDisplayTest/TouchDisplayTest.ino \
+  --tap 640 360 --before-png cpp-before.png --png cpp-after.png
+
+.venv/bin/python -B -m adapters.cli examples/TouchDisplayTest/main.py \
+  --tap 640 360 --before-png py-before.png --png py-after.png
+```
+
+- 只指定 `--png` 時，CLI 等待第一張可擷取的影格。指定 `--tap X Y` 時，CLI 等待初始影格、點按後等待新的 `display.updated`，再輸出更新後的 PNG。`--before-png` 可另存點按前的影格。
+- `--tap-ms` 預設 150 毫秒，可設 20–2000。`--wait-ms` 預設每張影格 5000 毫秒，可設 1–10000。完成擷取後會結束工作階段及容器。
+- 成功時標準輸出為一筆 JSON，包含每張 PNG 的路徑、執行編號、影格編號、尺寸和方向。輸出目錄須已存在，同名 PNG 會被取代。執行失敗或等不到新影格時，以非零狀態退出並在標準錯誤輸出原因。
+
+目前每次 CLI 執行可點按一次。持續繪圖的程式可能在點按後自行更新，CLI 等待的是點按游標之後的畫面事件。要驗證按鈕反應，可依 [雙語觸控範例](examples/TouchDisplayTest/) 比對預期區域。
+
 ## 應用程式自訂設定網頁
 
 選擇語言，按「載入網頁範例」→「執行」→「開啟應用網頁」。在程式碼中自行編寫 HTML、路由和保存方式。範例用明文儲存，請只使用測試金鑰。詳見 [應用程式網頁與移植說明](APP_WEB.md)。

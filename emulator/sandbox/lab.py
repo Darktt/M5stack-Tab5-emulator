@@ -323,6 +323,16 @@ class Lab:
                 v, "touch.changed", pressed=x is not None, x=int(v[1]), y=int(v[2])
             )
 
+    def tap(self, x, y, duration_ms):
+        if not 20 <= duration_ms <= 2000:
+            raise ValueError("Invalid duration")
+        pressed = self.touch(x, y)
+        try:
+            time.sleep(duration_ms / 1000)
+        finally:
+            self.touch()
+        return pressed
+
     def wait_gpio(self, run_id, pin, value, after, timeout_ms):
         if not 0 <= pin <= 54 or value not in (0, 1) or not 0 <= timeout_ms <= 10000:
             raise ValueError("Invalid GPIO, level or timeout")

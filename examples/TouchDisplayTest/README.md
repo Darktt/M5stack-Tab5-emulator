@@ -18,3 +18,11 @@ TAB5_TEST_SANDBOX=1 .venv-mcp/bin/python -B -m unittest \
 測試透過 MCP 啟動實際容器，等待該輪執行的第一筆 `display.updated` 並擷取 PNG。接著在按鈕中心點按 150 毫秒，從點按回傳的事件游標繼續查詢，等到下一張影格再擷取 PNG。測試會核對執行與影格編號、按鈕的 RGB 值、全畫面差分範圍，以及兩種語言的 PNG 像素。
 
 比對 Canvas 與無頭畫面時，以點按前後的差分和按鈕區域像素為準。靜態標籤的字形會隨繪圖環境而異。
+
+## 獨立 CLI
+
+[無頭命令列](../../README.md#無頭命令列) 提供兩種語言的執行指令。CLI 測試會在 Docker 中驗證點按前後的 PNG、影格資訊和按鈕的像素變化。
+
+```sh
+TAB5_TEST_SANDBOX=1 .venv/bin/python -B -m unittest discover -s tests -p test_cli.py -v
+```
