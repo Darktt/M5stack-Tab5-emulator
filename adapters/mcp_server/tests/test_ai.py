@@ -15,7 +15,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
-from PIL import Image
+from PIL import Image, ImageChops
 
 from adapters.mcp_server.__main__ import serve
 from emulator.core.state import DEFAULT_INPUT
@@ -117,6 +117,67 @@ async def check_screens(test, client):
     test.assertTrue(all(image == images[0] for image in images[1:]))
 
 
+async def check_touch_display(test, client):
+    async def call(name, **arguments):
+        result = await client.call_tool("tab5_" + name, arguments)
+        test.assertFalse(result.isError, result.content)
+        return result.structuredContent
+
+    async def wait_frame(after, run_id):
+        deadline = asyncio.get_running_loop().time() + 8
+        while asyncio.get_running_loop().time() < deadline:
+            result = await call("get_events", session_id=session_id, after=after)
+            test.assertFalse(result["reset"])
+            for event in result["events"]:
+                if event["type"] == "display.updated" and event["run_id"] == run_id:
+                    return event["data"]["frame_id"]
+            after = result["cursor"]
+            await asyncio.sleep(0.025)
+        test.fail(f"No display.updated for run {run_id}")
+
+    async def capture(run_id, frame_id):
+        result = await client.call_tool("tab5_capture_screen", {"run_id": run_id})
+        test.assertFalse(result.isError, result.content)
+        test.assertEqual(result.structuredContent["run_id"], run_id)
+        test.assertEqual(result.structuredContent["frame_id"], frame_id)
+        image, = [block for block in result.content if block.type == "image"]
+        test.assertEqual(image.mimeType, "image/png")
+        with Image.open(BytesIO(base64.b64decode(image.data, validate=True))) as png:
+            test.assertEqual(png.format, "PNG")
+            test.assertEqual((png.size, png.mode), ((1280, 720), "RGB"))
+            return png.copy()
+
+    session_id = (await call("get_status"))["session_id"]
+    revision = 0
+    captures = {}
+    button = (480, 280, 800, 440)
+    files = ROOT / "examples" / "TouchDisplayTest"
+    for language, name in (("cpp", "TouchDisplayTest.ino"), ("py", "main.py")):
+        with test.subTest(language=language):
+            revision = (await call(
+                "set_code", language=language, code=(files / name).read_text(encoding="utf-8"),
+                base_revision=revision,
+            ))["code_revision"]
+            cursor = (await call("get_status"))["cursor"]
+            run_id = (await call("run", code_revision=revision))["run_id"]
+            try:
+                first_id = await wait_frame(cursor, run_id)
+                before = await capture(run_id, first_id)
+                pressed = await call("tap", x=640, y=360, duration_ms=150)
+                test.assertEqual(pressed["run_id"], run_id)
+                second_id = await wait_frame(pressed["cursor"], run_id)
+                test.assertGreater(second_id, first_id)
+                after = await capture(run_id, second_id)
+
+                test.assertEqual(before.crop(button).getextrema(), ((255, 255), (0, 0), (0, 0)))
+                test.assertEqual(after.crop(button).getextrema(), ((0, 0), (255, 255), (0, 0)))
+                test.assertEqual(ImageChops.difference(before, after).getbbox(), button)
+                captures[language] = before, after
+            finally:
+                await call("stop", run_id=run_id)
+    return captures
+
+
 class DisplayProtocolTests(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(compiler, "Requires a local compiler")
     async def test_display_through_mcp_with_simulated_container_transport(self):
@@ -184,6 +245,21 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         ):
             await client.initialize()
             await check_screens(self, client)
+
+    async def test_ai_touch_updates_display(self):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-B", str(ROOT / "tab5_mcp.py"), "--ai"],
+            cwd=str(ROOT),
+        )
+        async with (
+            stdio_client(params) as (reader, writer),
+            ClientSession(reader, writer) as client,
+        ):
+            await client.initialize()
+            captures = await check_touch_display(self, client)
+            for cpp, py in zip(captures["cpp"], captures["py"]):
+                self.assertEqual(cpp.tobytes(), py.tobytes())
 
     async def test_ai_session(self):
         params = StdioServerParameters(
