@@ -13,8 +13,14 @@ class DeviceInfo:
 
 class Device(Protocol):
     info: DeviceInfo
-    connected: bool
-    capabilities: frozenset[str]
+
+    @property
+    def connected(self) -> bool:
+        ...
+
+    @property
+    def capabilities(self) -> frozenset[str]:
+        ...
 
     def read(self, channel: str) -> dict:
         """Raise ConnectionError on link loss, DeviceError on a failed check."""
@@ -110,15 +116,10 @@ class DeviceSession:
             raise DeviceError(self._state)
         return self._selected
 
-    def capabilities(self):
-        return self._current().capabilities
-
-    def read(self, channel):
+    def _query(self, operation):
         device = self._current()
-        if channel not in device.capabilities:
-            raise DeviceError("unsupported")
         try:
-            result = device.read(channel)
+            result = operation(device)
         except ConnectionError as exc:
             self.disconnect()
             raise DeviceError("disconnected") from exc
@@ -128,3 +129,11 @@ class DeviceSession:
         if self._current() is not device:
             raise DeviceError("disconnected")
         return result
+
+    def capabilities(self):
+        return self._query(lambda device: device.capabilities)
+
+    def read(self, channel):
+        if channel not in self.capabilities():
+            raise DeviceError("unsupported")
+        return self._query(lambda device: device.read(channel))

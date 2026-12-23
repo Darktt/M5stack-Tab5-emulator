@@ -228,6 +228,16 @@ session.disconnect()
 - 同一連線必須持續提供同一個轉接器物件。同步呼叫時重新核對清單，讀取完成後也會再核對。若裝置消失、換成同名的新物件，或讀取時發生 `ConnectionError`，便作廢舊選擇，不回傳過期資料。需重新選定才可繼續，不自動切換裝置。沒有背景監聽或並行操作支援。
 - [離線測試](tests/test_devices.py) 使用記憶體內的假裝置與虛擬硬體快照。執行 `python3 -B -m unittest discover -s tests -p test_devices.py -v` 即可，不需要 Docker 或實機。
 
+### 階段 8 第 2 段 · 模擬 USB Serial
+
+[SerialDiscovery](emulator/devices/usb_serial.py) 接受由呼叫者提供的記憶體模擬埠清單。每個 `SimulatedPort` 代表一次插入，重插需建立新物件。探索只查看模擬的產品名稱與序號，略過離線、非 Tab5 或序號格式不符的裝置。序號限 1–64 個英數字、底線或連字號。重複識別碼沿用 `DeviceSession` 的拒絕規則。清單中的裝置在首次查詢前仍是待核對的候選裝置。
+
+1. 明確選擇後，首次呼叫 `capabilities()` 或 `read()` 才送出 `identify`。回應的 `data` 是能力名稱陣列。只保留 `imu`、`gpio`、`touch` 中實際支援的項目，快取限同一個連線物件。
+2. `read` 請求附上 `channel`，回應的 `data` 必須是 JSON 物件。每次收到回應都核對 `version`、`seq`、`op`、`model` 與 `serial`。型號或序號不符視為斷線，清除選擇。識別與讀取之間若換機，也不會向替代裝置發送讀取命令。
+3. 此模擬協定採 UTF-8 JSON，每行一筆，以 LF 結尾，版本為 1。每次請求對應一筆回應，可分段傳回，含換行最多 4096 位元組。格式、版本、操作或序列號不符回報 `invalid_response`。未收到換行就遇到空片段或資料結束，模擬逾時並回報 `failed`。連線消失時回報 `disconnected`。
+
+[離線測試](tests/test_usb_serial.py) 以位元組模擬請求和回應。執行 `python3 -B -m unittest discover -s tests -p test_usb_serial.py -v` 即可。不使用主機序列埠、USB 掃描或 pySerial。協定僅供測試，尚未驗證韌體、真實傳輸時限或裝置身分認證。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
