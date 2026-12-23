@@ -247,6 +247,22 @@ session.disconnect()
 - 遺失單一封包（回應為 `None`）回報 `failed`，不自動重試。來源或請求資訊不符回報 `invalid_response`。離線、公告到期、位址變更、端點替換或裝置身分不符會中止操作並清除選擇。重新選擇後才能繼續。
 - [離線測試](tests/test_wifi.py) 可用 `python3 -B -m unittest discover -s tests -p test_wifi.py -v` 重跑。此模型沒有實際 Wi-Fi 配對、網路探索、加密或身分認證。`session` 只用來比對回應。未驗證真實網路時序或 Tab5 韌體。
 
+### 階段 8 第 4 段 · 離線部署模擬
+
+[simulate_deployment](emulator/devices/deployment.py) 只接受已選定的模擬 USB Serial 或 Wi-Fi 裝置。測試端點在記憶體內保存位元組，不執行程式。原有 `DeviceSession.read()` 仍只提供唯讀資料，沒有新增 MCP、CLI 或瀏覽器部署入口。
+
+| 操作 | 輸入 | 模擬目標 |
+| --- | --- | --- |
+| `arduino_flash` | 模擬已編譯的 Arduino C++ 韌體映像 | `firmware.bin` |
+| `micropython_upload` | 不含 NUL 的 UTF-8 程式碼 | `main.py` |
+
+1. 輸入限非空的不可變 `bytes`，上限 1 MiB。先用 `identify` 核對型號、序號和本次操作能力，不沿用唯讀查詢快取。
+2. 由可信任的呼叫端以 `approve(plan)` 模擬逐次授權。計畫包含裝置、操作、目標、大小及 SHA-256。只接受明確的 `True` 回傳值，沒有預設授權。再次部署或改換操作必須重新授權。授權後再次識別，重新選擇同一台也會使本次授權失效。
+3. `begin` 指定目標與內容摘要，`chunk` 每次傳送最多 1024 位元組並核對傳輸識別碼及下一筆位移。測試端點收到 `finish` 後核對長度與摘要，通過後才替換模擬內容。呼叫端再核對回執中的目標與摘要。
+4. `DeploymentError` 提供 `stage`、`reason` 與 `outcome_unknown`。未授權、能力不足、換機、拒絕寫入、傳輸逾時、摘要不符與斷線可分別判斷。若已送出 `finish` 卻未取得可信的結果，標記結果未確定，不自動重試。斷線後須重新選擇及授權。
+
+執行 `python3 -B -m unittest discover -s tests -p test_deployment.py -v` 重跑[部署測試](tests/test_deployment.py)。這些案例沒有編譯 Arduino、驗證實機韌體格式、執行 MicroPython、重置裝置或存取實體儲存媒體。模擬授權與摘要核對不能取代實機身分認證或韌體簽章驗證。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。

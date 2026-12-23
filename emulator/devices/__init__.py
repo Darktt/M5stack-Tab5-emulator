@@ -58,6 +58,7 @@ class DeviceSession:
 
     def __init__(self, provider: Callable[[], Iterable[Device]]):
         self._provider = provider
+        self._selection = object()
         self._selected = None
         self._state = "not_selected"
 
@@ -88,6 +89,7 @@ class DeviceSession:
 
     def select(self, device_id):
         # Failed selection must not leave commands bound to the previous target.
+        self._selection = object()
         self._selected = None
         self._state = "not_selected"
         device = self._available().get(device_id)
@@ -98,6 +100,7 @@ class DeviceSession:
         return device.info
 
     def disconnect(self):
+        self._selection = object()
         self._selected = None
         self._state = "disconnected"
 
