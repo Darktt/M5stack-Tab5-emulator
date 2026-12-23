@@ -1,0 +1,9 @@
+{
+  "button": [480, 280, 800, 440],
+  "initial_rgb": [255, 0, 0],
+  "timeout_ms": 5000,
+  "steps": [
+    {"tap": [640, 360], "duration_ms": 150, "expected_rgb": [0, 255, 0]},
+    {"tap": [640, 360], "duration_ms": 150, "expected_rgb": [255, 0, 0]}
+  ]
+}

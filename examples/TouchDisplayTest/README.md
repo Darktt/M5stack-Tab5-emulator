@@ -26,3 +26,17 @@ TAB5_TEST_SANDBOX=1 .venv-mcp/bin/python -B -m unittest \
 ```sh
 TAB5_TEST_SANDBOX=1 .venv/bin/python -B -m unittest discover -s tests -p test_cli.py -v
 ```
+
+## 階段 7 雙語情境重播
+
+[scenario.json](scenario.json) 保存按鈕區域、初始 RGB、每張畫面的等待上限及兩次點按的座標、持續時間和預期 RGB。兩個範例共用同一份情境。完成 [Docker 與 Pillow 設定](../../README.md#無頭命令列) 後，從專案根目錄執行以下測試。
+
+```sh
+TAB5_TEST_SANDBOX=1 .venv/bin/python -B -m unittest discover -s tests -p test_touch_scenario.py -v
+```
+
+- 每種語言各重播兩輪，每輪使用新的沙箱工作階段。初始按鈕應為紅色，第一次點按變綠，第二次恢復紅色。每步從按下時的事件游標等待同一輪的畫面更新，核對影格編號遞增、整個按鈕的顏色及全畫面的差分範圍。兩次操作之間留 100 毫秒讓程式讀到放開狀態。
+- 兩個負向測試都在記憶體中修改情境副本。第一步改點 `(0, 0)` 應回報等待畫面逾時，第二步改為期待藍色應回報按鈕顏色不符。測試核對失敗的語言、步驟及原因。
+- 每輪確認該工作容器確實存在，結束時依容器名稱查詢 Docker，包含已停止的容器。清理失敗會讓測試失敗。圖像只在記憶體比對。
+
+本情境針對靜態按鈕範例，使用固定橫向尺寸和精確 RGB。持續重繪的程式可能在觸控生效前就發布下一張畫面。情境檔供本測試讀取，沒有新增外部命令或 MCP 工具。
