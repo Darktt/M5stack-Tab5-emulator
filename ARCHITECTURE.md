@@ -1,6 +1,6 @@
 # M5Stack Tab5 Emulator 架構與 MCP 開發路線圖
 
-> **開發中，已提供唯讀 MCP、API 文件、腳位圖、三平台選用安裝器及事件續接。** [安裝、測試與各階段進度](MCP.md) 列出目前可用的功能。下文保留完整目標設計，最初基準為 `main` 的 `b650630`。
+> **開發中，已提供獨立 AI 沙箱、唯讀 MCP、API 文件、腳位圖、三平台選用安裝器及事件續接。** [安裝、測試與各階段進度](MCP.md) 列出目前可用的功能。下文保留完整目標設計，最初基準為 `main` 的 `b650630`。
 
 目標是讓 AI 能協助撰寫、執行、除錯、操作虛擬硬體及驗證畫面，並為日後部署到 Tab5 實機保留介面。一般使用者仍可透過原有的啟動器和瀏覽器完成開發。
 
@@ -213,7 +213,7 @@ flowchart LR
 
 MCP 預設停用。目前 [Workspace](emulator/core/workspace.py) 管理個人、暫存和自動化資料目錄，[Access](emulator/core/access.py) 管理每條唯讀連線的權限與到期時間，[Limits](emulator/runtime/limits.py) 管理編譯及執行預算。使用者可在網頁逐條停用事件存取或撤銷連線。詳見 [目前的限制與操作](MCP.md#資料與權限)。
 
-下表為最終權限規劃。目前只提供唯讀模式。
+下表為最終權限規劃。目前提供唯讀和獨立 AI 測試兩種模式。[AI 工具](adapters/mcp_server/actions.py) 只在 [Lab](emulator/sandbox/lab.py) 成功建立後註冊。Lab 重用 HardwareState 和 Events，與瀏覽器的 RuntimeManager 分開。[Docker 後端](emulator/sandbox/docker.py) 逐次建立容器，[容器內的工作程式](emulator/sandbox/worker.py) 驗證隔離後才接收測試程式。每個 stdio 程序只有一份記憶體中的測試副本，無法升級 Attach 權限。
 
 | 操作 | 唯讀 | 硬體測試 | 開發 | 完整存取 |
 | --- | --- | --- | --- | --- |
@@ -270,4 +270,4 @@ MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安�
 
 ### 第一個里程碑
 
-完成階段 0–4 後，使用者可以選擇安裝唯讀 MCP，讓 AI 查詢裝置能力、API 支援範圍與硬體狀態。這個里程碑的重點是驗證模組邊界、權限和獨立運作能力。具有寫入及執行權限的工具留到下一階段。
+完成階段 0–4 後，使用者可以選擇安裝唯讀 MCP，讓 AI 查詢裝置能力、API 支援範圍與硬體狀態。這個里程碑的重點是驗證模組邊界、權限和獨立運作能力。階段 5 另以 [AI 沙箱](MCP.md#ai-沙箱) 開放測試副本與虛擬輸入。畫面驗證仍待後續實作。

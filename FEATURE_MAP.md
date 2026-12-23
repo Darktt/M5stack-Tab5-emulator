@@ -32,6 +32,9 @@ flowchart TD
     PinMap["pinmap.json"] -->|離線副本| Editor
     PinMap -->|腳位與接頭查詢| MCP
     Docs["API 文件與移植限制"] --> MCP
+    MCP -->|--ai| Lab["獨立測試程式、硬體與事件"]
+    Lab -->|隔離檢查通過才送出程式| Docker["一次性 Linux 容器"]
+    Docker -->|GPIO、執行狀態與錯誤位置| Lab
     MCP -->|stdio| AI["AI 用戶端"]
 ```
 
@@ -122,6 +125,7 @@ flowchart TD
     Start["各平台 Start 腳本"] --> Server["server.py"]
     Server --> UI["Tab5.html"]
     Push["Git push 或手動觸發"] --> CI["GitHub Actions"]
+    CI --> SandboxTests["Linux Docker 隔離與 MCP 操作測試"]
     CI --> Optional["三平台選用 MCP 測試"]
     Optional --> Setup["Install-MCP 安裝器"]
     Setup --> Catalog["獨立環境與 stdio 資源驗證"]
@@ -145,6 +149,7 @@ flowchart TD
 | C++ 硬體介面 | [M5Unified.h](M5Unified.h) |
 | Python 顯示、觸控、IMU 與 GPIO | [M5.py](M5.py)、[machine.py](machine.py) |
 | 安裝與相依套件檢查 | [README.md](README.md)、[check_setup.py](check_setup.py) |
+| [AI 沙箱](MCP.md#ai-沙箱) | [操作工具](adapters/mcp_server/actions.py)、[工作階段與容器](emulator/sandbox)、[整合測試](adapters/mcp_server/tests/test_ai.py) |
 | 唯讀 MCP 工具、文件與安裝 | [轉接器](adapters/mcp_server/__main__.py)、[文件](adapters/mcp_server/docs)、[安裝程式](adapters/mcp_server/install.py) |
 | GPIO 與接頭配置 | [pinmap.json](emulator/hardware/pinmap.json)、[查詢與離線同步](emulator/hardware/pinmap.py) |
 

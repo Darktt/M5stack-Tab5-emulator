@@ -6,7 +6,7 @@
 
 [查看功能關聯圖](FEATURE_MAP.md) · 執行與預覽、虛擬硬體、檔案與草稿、安裝與測試
 
-[選用的唯讀 MCP](MCP.md) · 查詢 Arduino C++ 與 MicroPython API、腳位圖、執行狀態、GPIO、觸控和 IMU。一般使用可略過安裝。
+[選用 MCP](MCP.md) · 查詢 Arduino C++ 與 MicroPython API、腳位圖、執行狀態、GPIO、觸控和 IMU。預設唯讀。另可啟用 [AI 沙箱](MCP.md#ai-沙箱)，讓 AI 在獨立容器內編輯、編譯、執行測試程式及操作虛擬硬體。一般使用可略過 MCP 和 Docker。
 
 ## 快速開始
 

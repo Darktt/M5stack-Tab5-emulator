@@ -1,7 +1,8 @@
-"""Optional stdio adapter. Only explicit Attach can observe the user's session."""
+"""Optional stdio adapter. AI operation never attaches to a personal editor."""
 
 import argparse
 import json
+import subprocess
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -12,7 +13,7 @@ from emulator.hardware.pinmap import pin_map
 from . import Session
 
 
-def serve(session):
+def serve(session, *, ai=False):
     mcp = FastMCP("Tab5", log_level="WARNING")
     readonly = ToolAnnotations(
         readOnlyHint=True,
@@ -41,11 +42,14 @@ def serve(session):
     @mcp.tool(annotations=readonly)
     def tab5_get_status() -> dict[str, object]:
         """Read runtime status, touch, IMU and GPIO together. Use the cursor and session_id to resume events."""
-        return read("status", "touch", "imu", "gpio", "output_pins")
+        fields = ["status", "touch", "imu", "gpio", "output_pins"]
+        if ai:
+            fields.append("last_result")
+        return read(*fields)
 
     @mcp.tool(annotations=readonly)
     def tab5_get_capabilities() -> dict[str, object]:
-        """Check local language support and read-only permissions."""
+        """Check language support, permissions and sandbox availability."""
         return read("capabilities")
 
     @mcp.tool(annotations=readonly)
@@ -112,13 +116,41 @@ def serve(session):
     document("arduino", "Arduino C++ API、應用設定及觸控範例")
     document("micropython", "MicroPython API、CPython 相容模式及觸控範例")
     document("limitations", "模擬器限制、權限及實機移植注意事項")
+    if ai:
+        from .actions import register_actions
+
+        register_actions(mcp, session, readonly)
     mcp.run(transport="stdio")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--attach", type=Path, metavar="SESSION_FILE")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--ai",
+        action="store_true",
+        help="Launch a private Docker sandbox with AI tools",
+    )
+    modes.add_argument("--attach", type=Path, metavar="SESSION_FILE")
     args = parser.parse_args()
+    if args.ai:
+        from emulator.sandbox.lab import Lab
+
+        try:
+            lab = Lab()
+        except (
+            OSError,
+            RuntimeError,
+            ValueError,
+            KeyError,
+            subprocess.SubprocessError,
+        ):
+            parser.error(
+                "AI sandbox unavailable. Start local Linux Docker and run python -B -m emulator.sandbox.docker. No host fallback."
+            )
+        with lab:
+            serve(lab, ai=True)
+        return
     if args.attach is not None:
         try:
             session = Session.attach(args.attach)

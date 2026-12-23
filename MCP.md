@@ -1,4 +1,4 @@
-# Tab5 唯讀 MCP 與事件同步
+# Tab5 MCP 與事件同步
 
 [回到 README](README.md) · [架構與 Roadmap](ARCHITECTURE.md)
 
@@ -46,12 +46,68 @@
 
 **Launch** 可用來測試連線和查詢環境。移除最後兩個參數 `--attach` 和檔案路徑，即可啟動獨立的空白裝置。這個模式不開啟網頁，沒有執行中的程式，也不會自動搜尋本機的編輯器。
 
+## AI 沙箱
+
+若只要查詢文件或觀察瀏覽器，保留原本設定即可。要讓 AI 自行測試，請另建一條 `tab5-ai` 連線。啟用後，用戶端可以在該工作階段內自行替換和執行測試程式。只授權可信任的用戶端，請勿貼入真實金鑰。
+
+1. 完成上方 MCP 安裝。另備可使用本機 Docker CLI 的 Linux 容器引擎，需支援 cgroup v2、CPU、記憶體、程序限制與 seccomp。macOS 和 Windows 可使用 Docker Desktop 的 Linux 引擎。只接受本機 Unix socket 或 Windows named pipe。
+2. 在專案根目錄執行以下指令。首次建置需連網取得 Alpine、g++、Python 和 MicroPython。更新模擬標頭、Python 模組、Dockerfile 或容器工作程式後重新建置。
+
+```sh
+# macOS / Linux
+.venv-mcp/bin/python -B -m emulator.sandbox.docker
+```
+
+```powershell
+# Windows
+.\.venv-mcp\Scripts\python.exe -B -m emulator.sandbox.docker
+```
+
+3. 確認顯示 `Tab5 sandbox image ready`。將下列路徑換成專案絕對路徑，Windows 使用上表的 Python 執行檔。用戶端的 PATH 也要能找到 `docker`。
+
+```json
+{
+  "mcpServers": {
+    "tab5-ai": {
+      "command": "/path/to/Tab5/.venv-mcp/bin/python",
+      "args": ["-B", "/path/to/Tab5/tab5_mcp.py", "--ai"]
+    }
+  }
+}
+```
+
+4. 用 `tab5_get_capabilities` 確認 `sandbox` 和 `execute` 都為 `true`。`--ai` 不能搭配 `--attach`。缺少引擎、映像版本不符或啟動檢查失敗時，AI 服務會直接退出。每次編譯和執行也會重新檢查隔離，失敗時不傳入原始碼，不會改用主機執行。
+5. 關閉這條 stdio 連線即可結束工作階段。移除 `--ai` 可恢復唯讀 Launch。若要刪除本機映像，在停止所有測試後執行 `docker image rm tab5-sandbox:1`。
+
+### 用 AI 驗證程式
+
+每條 AI 連線從空白程式開始，一次只能執行一項工作。以下 14 個工具只在此模式提供，另可用下方 7 個共用查詢工具與 11 個資源。
+
+| 工具 | 用法 |
+| --- | --- |
+| `tab5_get_code`、`tab5_set_code` | 讀取測試副本，傳入 `language`（`cpp` 或 `py`）、完整 `code` 與 `base_revision`。首次版本是 0，衝突時重讀後再修改 |
+| `tab5_compile`、`tab5_run` | 皆傳入 `code_revision`。前者只編譯或檢查 MicroPython 語法，後者在新容器重編後啟動，回傳 `run_id` |
+| `tab5_get_errors`、`tab5_stop` | 取回階段、原因與可解析的行列。停止需指定目前的 `run_id`。結束後查 `tab5_get_status.last_result` 取得最後輸出電位 |
+| `tab5_configure_gpio`、`tab5_set_gpio` | `pin` 為 0–54，`mode` 為 `input`、`output` 或 `remove`。只有輸入能指定 `value` 0 或 1，輸出由程式產生 |
+| `tab5_wait_for_gpio` | 傳入 `run_id`、`pin`、`value`、`after` 與選填 `timeout_ms`（預設 2000，最多 10000）。只比對游標之後的輸出變化。現值請查 `tab5_list_gpio` |
+| `tab5_set_acceleration`、`tab5_set_gyroscope` | 各傳入 `x`、`y`、`z`，分別限制在 ±2 g 和 ±360 °/s |
+| `tab5_press`、`tab5_release`、`tab5_tap` | 按下或移動、放開、點一下。`x` 為 0–1279，`y` 為 0–719，點按 `duration_ms` 為 20–2000 |
+
+可直接請 AI「用 MicroPython 寫一個持續將 G53 輸入複製到 G54 輸出的程式。將 G53 設為輸入、G54 設為輸出，編譯並執行。先確認 G54 為 LOW，再將 G53 設為 HIGH，使用設定時回傳的 cursor 當作 after 等待 G54 變為 HIGH。回報結果並停止程式。」兩種語言的完整範例見 [整合測試](adapters/mcp_server/tests/test_ai.py)。
+
+### 隔離與限制
+
+- 工作階段只在記憶體保留程式和硬體狀態。每次編譯或執行建立一次性容器，不掛載專案、家目錄或 Docker socket。沒有對外網路，只有容器內的 loopback。無法連到個人編輯器、保存應用資料、使用應用設定網站或擷取畫面。
+- 使用非 root 身分，移除 Linux capabilities，禁止提升權限，檢查 seccomp、唯讀根檔案系統和資源上限。每個容器最多 1 CPU、512 MiB 記憶體、32 個程序或執行緒，`/work` 使用 64 MiB tmpfs，單檔上限 16 MiB。
+- 原始碼最多 100,000 UTF-8 位元組。編譯限 30 秒與 64 KiB 輸出，執行限 120 秒與 4 MiB 輸出，各階段最多 100,000 行。只傳回結構化狀態、錯誤位置及 GPIO，程式輸出可能自行模擬 GPIO 訊號。
+- 容器共用 Linux 核心。信任邊界包含本機 Docker 引擎、映像、核心與這份專案。建置標籤用於比對版本，無法驗證惡意替換的引擎或映像。請保持環境更新，不要將此服務開放給不受信任的遠端使用者。可參閱 [Docker 執行選項](https://docs.docker.com/engine/containers/run/)、[資源限制](https://docs.docker.com/engine/containers/resource_constraints/)及 [seccomp](https://docs.docker.com/engine/security/seccomp/)。
+
 ## 可查詢的資料
 
 | 工具 | 資源 | 內容 |
 | --- | --- | --- |
 | `tab5_list_devices` | `tab5://device/info` | 本次連線唯一授權的虛擬裝置 |
-| `tab5_get_capabilities` | `tab5://device/capabilities` | C++ 編譯器、Python 執行環境及唯讀限制 |
+| `tab5_get_capabilities` | `tab5://device/capabilities` | C++ 編譯器、Python 執行環境及目前權限 |
 | `tab5_get_status` | `tab5://runtime/status`、`tab5://hardware/touch`、`tab5://hardware/imu` | 工具一次取得執行狀態、觸控、IMU 和 GPIO。加速度單位為 g，角速度為 °/s |
 | `tab5_get_events` | 依工作階段與序號查詢 | 讀取新事件、最新快照與下一次查詢的游標 |
 | `tab5_get_pin_map` | `tab5://hardware/pinmap` | GPIO 用途、占用狀態、注意事項與接頭位置 |
@@ -110,7 +166,8 @@
 | --- | --- | --- |
 | 個人 | 原本的 Start 或 `python3 -B server.py` | 保留專案內的草稿和應用資料，允許使用者開啟及儲存檔案 |
 | 暫存手動測試 | `python3 -B server.py --temporary` | 每次啟動建立私有暫存目錄。同一服務重跑可沿用，跨服務不共用。停用開啟檔案、儲存和另存新檔 |
-| 自動化 Launch | MCP 用戶端啟動 `tab5_mcp.py`，不帶 Attach | 獨立空白裝置，核心拒絕編譯、執行與硬體輸入。沒有編輯器和個人資料路由 |
+| 自動化 Launch | MCP 用戶端啟動 `tab5_mcp.py`，不帶參數 | 獨立空白裝置，核心拒絕編譯、執行與硬體輸入。沒有編輯器和個人資料路由 |
+| AI 沙箱 | `tab5_mcp.py --ai` | 僅保存本次連線的記憶體測試副本，每次編譯或執行使用新容器 |
 
 兩種網頁模式都可加上 `--mcp-readonly`。Windows 請將 `python3` 換成 `py -3`。個人模式使用 `.tab5-mcp.json`。暫存模式使用 `.tab5-mcp-<工作階段 ID>.json`，可同時啟動多份。請以終端機顯示的檔名設定 `--attach`。
 
@@ -125,7 +182,7 @@
 
 本機控制介面使用第 2 版連線檔，請一起更新伺服器和 MCP 轉接器並重新啟動。控制介面只接受本機連線，與網頁編輯器使用不同的連接埠與憑證。連線檔只供建立連線，每條連線另有獨立憑證。正常離線會釋放授權，異常中斷可手動撤銷或等待到期。權限操作最近 32 筆記錄只保留在記憶體內，包含時間、動作及用戶端 ID。
 
-### 資源限制
+### 網頁與唯讀連線的資源限制
 
 | 項目 | 目前的上限 |
 | --- | --- |
@@ -138,9 +195,11 @@
 
 超過時間或輸出限制會停止程式，可透過事件的 `reason` 辨認 `timeout`、`compile_timeout`、`output_limit` 和 `compiler_output_limit`。Windows 使用共用的時間、輸出和連線上限，沒有上述 POSIX 限制。
 
-**安全邊界**　暫存模式只傳遞必要的系統環境變數並將家目錄及暫存路徑指向工作階段。這些機制無法阻止手動執行的程式存取其他本機檔案或連網，也不限制整個目錄的總容量。MCP 不提供程式碼、草稿、應用設定、日誌、截圖、寫入檔案或執行程式的工具。完整的作業系統沙箱尚未提供，能力查詢中 `sandbox` 和 `execute` 均為 `false`。
+**安全邊界**　暫存模式只傳遞必要的系統環境變數並將家目錄及暫存路徑指向工作階段。這些機制無法阻止手動執行的程式存取其他本機檔案或連網，也不限制整個目錄的總容量。唯讀 Launch 和 Attach 都不提供程式碼、草稿、應用設定、日誌、截圖、寫入檔案或執行程式的工具，能力查詢中 `sandbox` 和 `execute` 均為 `false`。
 
 ## 開發檢查點
+
+沙箱整合測試需先完成上面的建置，並在執行第二條測試指令前設定環境變數 `TAB5_TEST_SANDBOX=1`。未設定時會略過實際容器測試。
 
 在專案目錄執行以下測試。Windows 將 Python 路徑換成上方 PowerShell 版本。
 
@@ -153,7 +212,6 @@ python3 -B -m unittest discover -s tests -v
 | --- | --- | --- |
 | 0–1 | 確認基準，抽出執行管理、應用網站生命週期和選檔存檔。測試可直接呼叫核心 | 原生選檔視窗需手動驗證 |
 | 2 | 硬體與草稿同步、事件續接、快照復原及版本衝突處理 | 結構化錯誤定位與顯示畫面事件 |
-| 3 | 獨立資料目錄、逐一授權與撤銷、執行限制、斷線清理及禁止自動執行 | 開放自動執行前，仍須建立完整的作業系統沙箱 |
+| 3 | 獨立資料目錄、逐一授權與撤銷、執行限制、斷線清理及禁止自動執行 | 一般模式限手動執行可信任的程式 |
 | 4 | stdio、Launch、Attach、7 個工具、11 個資源、3 個選用安裝器 | Windows 與 Linux 原生環境驗證 |
-
-尚未啟用階段 5 的 AI 寫入及執行功能。
+| 5 | Linux 容器隔離、14 個測試工具、兩種語言、結構化錯誤與虛擬硬體 | 畫面擷取與視覺驗證 |

@@ -1,4 +1,4 @@
-"""Budgets for interactive runs. No MCP code execution backend is enabled."""
+"""Budgets for interactive runs. AI containers enforce separate limits in emulator.sandbox."""
 
 import os
 import signal
