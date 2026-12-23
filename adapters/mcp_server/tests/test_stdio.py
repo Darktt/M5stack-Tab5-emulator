@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[3]
 async def connect(*args):
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-B", str(ROOT / "tab5_mcp.py"), *args],
+        args=["-B", str(ROOT / "source" / "tab5_mcp.py"), *args],
         cwd=str(ROOT / "adapters"),
     )
     async with (
@@ -135,11 +135,13 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
             root / "emulator",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-        for name in ("server.py", "Tab5.html", "M5Unified.h", "M5.py", "machine.py"):
-            shutil.copy(ROOT / name, root)
+        shutil.copytree(
+            ROOT / "source", root / "source",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
         (root / ".tab5-drafts.json").write_text('{"code":"fake-private-draft"}')
         server = subprocess.Popen(
-            [sys.executable, "-B", "server.py", "--mcp-readonly"],
+            [sys.executable, "-B", "source/server.py", "--mcp-readonly"],
             cwd=root,
             env=dict(
                 os.environ, TEST_ONLY="1", PYTHONUTF8="1", MICROPYTHON="__use_cpython__"

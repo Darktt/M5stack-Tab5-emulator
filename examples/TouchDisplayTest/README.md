@@ -8,7 +8,7 @@ Arduino C++ 和 MicroPython 範例都在座標 `[480, 800) × [280, 440)` 畫出
 
 ## Docker 沙箱與 MCP
 
-先完成 [AI 沙箱設定](../../MCP.md#ai-沙箱)，再於專案根目錄執行以下測試。這個範例使用 macOS／Linux 的虛擬環境路徑。
+先完成 [AI 沙箱設定](../../doc/MCP.md#ai-沙箱)，再於專案根目錄執行以下測試。這個範例使用 macOS／Linux 的虛擬環境路徑。
 
 ```sh
 TAB5_TEST_SANDBOX=1 .venv-mcp/bin/python -B -m unittest \

@@ -37,5 +37,5 @@ if [ "$#" -gt 0 ] || ! command -v "${MICROPYTHON:-micropython}" >/dev/null; then
   if [ "$#" -gt 0 ]; then admin pacman -S --needed --noconfirm "$@"; fi;;
  esac
 fi
-python3 -B check_setup.py
+python3 -B source/check_setup.py
 echo 'Ready. Run sh Start.sh'

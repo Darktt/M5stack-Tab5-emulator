@@ -4,18 +4,22 @@ import json
 import os
 import secrets
 import signal
+import sys
 import webbrowser
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+
+source = Path(__file__).resolve().parent
+root = source.parent
+if __package__ in (None, ""):
+    sys.path.insert(0, str(root))
 
 from emulator.core.control import publish_session
 from emulator.core.http import LimitedServer
 from emulator.project.drafts import Drafts
 from emulator.project.files import file_lock, file_op
 from emulator.runtime.manager import RuntimeManager, compiler, micro
-
-root = Path(__file__).resolve().parent
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -47,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
         data = base64.b64encode(raw)
         self.headers_for("text/html")
         self.wfile.write(
-            (root / "Tab5.html")
+            (source / "Tab5.html")
             .read_bytes()
             .replace(b"__LOCAL_KEY__", token.encode())
             .replace(b"__WORKSPACE_MODE__", runtime.workspace.mode.encode())

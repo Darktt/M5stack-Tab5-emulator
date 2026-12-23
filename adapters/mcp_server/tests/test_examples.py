@@ -8,7 +8,7 @@ from emulator.runtime.limits import Limits
 from emulator.runtime.manager import RuntimeManager
 
 ROOT = Path(__file__).resolve().parents[3]
-DOCS = ROOT / "adapters" / "mcp_server" / "docs"
+DOCS = ROOT / "doc" / "mcp"
 
 
 class ExampleTests(unittest.TestCase):

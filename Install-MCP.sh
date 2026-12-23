@@ -6,6 +6,6 @@ for py in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
         exec "$py" -I -B adapters/mcp_server/install.py
     fi
 done
-echo 'Python 3.10+ with venv and ensurepip is required. See MCP.md.' >&2
+echo 'Python 3.10+ with venv and ensurepip is required. See doc/MCP.md.' >&2
 echo 'On Debian or Ubuntu install python3-venv for your Python version.' >&2
 exit 1

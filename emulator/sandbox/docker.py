@@ -58,11 +58,11 @@ def context():
             "emulator/sandbox/Dockerfile",
             "emulator/sandbox/worker.py",
             "emulator/sandbox/settings.py",
-            "WebServer.h",
-            "Preferences.h",
-            "M5Unified.h",
-            "M5.py",
-            "machine.py",
+            "source/WebServer.h",
+            "source/Preferences.h",
+            "source/M5Unified.h",
+            "source/M5.py",
+            "source/machine.py",
         ):
             path = ROOT / rel
             if path.resolve() != path or not path.is_file():
@@ -358,5 +358,5 @@ if __name__ == "__main__":
     except (Unavailable, OSError, sp.SubprocessError, KeyError, ValueError) as exc:
         sys.exit(f"Sandbox setup failed: {exc}")
     print(
-        "Tab5 sandbox image ready. Start tab5_mcp.py --ai for an isolated test session."
+        "Tab5 sandbox image ready. Start source/tab5_mcp.py --ai for an isolated test session."
     )

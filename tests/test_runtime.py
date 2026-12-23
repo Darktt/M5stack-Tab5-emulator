@@ -20,8 +20,9 @@ class CoreTests(unittest.TestCase):
     def test_independent_runs(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
+            (root / "source").mkdir()
             for name in ("M5Unified.h", "M5.py", "machine.py"):
-                (root / name).touch()
+                (root / "source" / name).touch()
             first, second = RuntimeManager(root), RuntimeManager(root)
             self.assertNotEqual(first.snapshot()["device"], second.snapshot()["device"])
             seen = []

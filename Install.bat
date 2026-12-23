@@ -27,7 +27,7 @@ set "MSYSTEM=UCRT64"
 "C:\msys64\usr\bin\bash.exe" -lc "pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-gcc"
 if errorlevel 1 goto fail
 :check
-%PY% -B check_setup.py
+%PY% -B source\check_setup.py
 if errorlevel 1 goto fail
 echo Ready. Double-click Start.bat to launch.
 pause

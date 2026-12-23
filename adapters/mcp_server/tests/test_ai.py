@@ -219,7 +219,7 @@ class SafeDefaults(unittest.TestCase):
     def test_no_engine(self):
         for args in (["--ai"], ["--ai", "--attach", "invalid"]):
             p = subprocess.run(
-                [sys.executable, "-B", str(ROOT / "tab5_mcp.py"), *args],
+                [sys.executable, "-B", str(ROOT / "source" / "tab5_mcp.py"), *args],
                 env=dict(os.environ, PATH=""),
                 capture_output=True,
                 timeout=20,
@@ -236,7 +236,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
     async def test_ai_screenshots(self):
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-B", str(ROOT / "tab5_mcp.py"), "--ai"],
+            args=["-B", str(ROOT / "source" / "tab5_mcp.py"), "--ai"],
             cwd=str(ROOT),
         )
         async with (
@@ -249,7 +249,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
     async def test_ai_touch_updates_display(self):
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-B", str(ROOT / "tab5_mcp.py"), "--ai"],
+            args=["-B", str(ROOT / "source" / "tab5_mcp.py"), "--ai"],
             cwd=str(ROOT),
         )
         async with (
@@ -264,7 +264,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
     async def test_ai_session(self):
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-B", str(ROOT / "tab5_mcp.py"), "--ai"],
+            args=["-B", str(ROOT / "source" / "tab5_mcp.py"), "--ai"],
             cwd=str(ROOT),
         )
         async with (

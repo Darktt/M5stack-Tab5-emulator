@@ -166,14 +166,10 @@ with open(path,'w') as f:f.write("saved")
     def test_temporary_server_shutdown(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            for name in (
-                "server.py",
-                "Tab5.html",
-                "machine.py",
-                "M5.py",
-                "M5Unified.h",
-            ):
-                shutil.copy(ROOT / name, folder)
+            shutil.copytree(
+                ROOT / "source", folder / "source",
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
             shutil.copytree(
                 ROOT / "emulator",
                 folder / "emulator",
@@ -182,7 +178,7 @@ with open(path,'w') as f:f.write("saved")
             personal = folder / ".tab5-drafts.json"
             personal.write_text('{"code":"private"}')
             server = subprocess.Popen(
-                [sys.executable, "-B", "server.py", "--temporary", "--mcp-readonly"],
+                [sys.executable, "-B", "source/server.py", "--temporary", "--mcp-readonly"],
                 stdout=subprocess.PIPE,
                 cwd=folder,
                 env=dict(os.environ, TEST_ONLY="1", MICROPYTHON="__use_cpython__"),

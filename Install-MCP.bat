@@ -14,7 +14,7 @@ python -I -B adapters\mcp_server\install.py
 set "rc=%errorlevel%"
 goto done
 :missing
-echo Python 3.10+ with venv and ensurepip is required. See MCP.md.
+echo Python 3.10+ with venv and ensurepip is required. See doc/MCP.md.
 :done
 popd
 if not defined CI pause

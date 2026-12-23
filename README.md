@@ -4,9 +4,9 @@
 
 > **只執行可信任的程式。** 程式會以目前帳號的權限執行，可以存取本機檔案與網路。請勿將服務公開到網際網路。
 
-[查看功能關聯圖](FEATURE_MAP.md) · 執行與預覽、虛擬硬體、檔案與草稿、安裝與測試
+[查看功能關聯圖](doc/FEATURE_MAP.md) · 執行與預覽、虛擬硬體、檔案與草稿、安裝與測試
 
-[選用 MCP](MCP.md) · 查詢 Arduino C++ 與 MicroPython API、腳位圖、執行狀態、GPIO、觸控和 IMU。預設唯讀。另可啟用 [AI 沙箱](MCP.md#ai-沙箱)，讓 AI 在獨立容器內編輯、編譯、執行測試程式及操作虛擬硬體。一般使用可略過 MCP 和 Docker。
+[選用 MCP](doc/MCP.md) · 查詢 Arduino C++ 與 MicroPython API、腳位圖、執行狀態、GPIO、觸控和 IMU。預設唯讀。另可啟用 [AI 沙箱](doc/MCP.md#ai-沙箱)，讓 AI 在獨立容器內編輯、編譯、執行測試程式及操作虛擬硬體。一般使用可略過 MCP 和 Docker。
 
 ## 快速開始
 
@@ -25,13 +25,13 @@ cd M5stack-Tab5-emulator
 | Windows 10 / 11 x64 | 雙擊 `Install.bat` | 雙擊 `Start.bat` |
 | Linux 桌面 | `sh Install.sh` | `sh Start.sh` |
 
-如需 MCP，另執行 [Install-MCP.command](Install-MCP.command)（macOS）、[Install-MCP.bat](Install-MCP.bat)（Windows）或 `sh Install-MCP.sh`（Linux）。[安裝與連線說明](MCP.md#安裝選用套件) 包含範例和移除方式。
+如需 MCP，另執行 [Install-MCP.command](Install-MCP.command)（macOS）、[Install-MCP.bat](Install-MCP.bat)（Windows）或 `sh Install-MCP.sh`（Linux）。[安裝與連線說明](doc/MCP.md#安裝選用套件) 包含範例和移除方式。
 
 看到 `Tab5 dependency checks passed.` 表示環境檢查通過。啟動後若瀏覽器沒有自動開啟，請複製終端機顯示的完整網址，包含連接埠。使用期間保持終端機開啟，結束時按 **Ctrl+C**。
 
 ## 無頭命令列
 
-CLI 使用本機 Linux Docker 引擎執行程式，支援 UTF-8 的 Arduino C++（`.ino`、`.cpp`）及 MicroPython（`.py`）。只需安裝 Pillow，無須安裝 MCP SDK、啟動瀏覽器或開啟 MCP 連線。執行環境沿用 [AI 沙箱的 Docker 條件](MCP.md#ai-沙箱)。
+CLI 使用本機 Linux Docker 引擎執行程式，支援 UTF-8 的 Arduino C++（`.ino`、`.cpp`）及 MicroPython（`.py`）。只需安裝 Pillow，無須安裝 MCP SDK、啟動瀏覽器或開啟 MCP 連線。執行環境沿用 [AI 沙箱的 Docker 條件](doc/MCP.md#ai-沙箱)。
 
 在專案根目錄執行以下 macOS／Linux 指令。Windows 請用 `py -3` 建立環境，並以 `.venv/Scripts/python.exe` 執行後續指令。
 
@@ -55,7 +55,7 @@ python3 -m venv .venv
 
 ## 應用程式自訂設定網頁
 
-選擇語言，按「載入網頁範例」→「執行」→「開啟應用網頁」。在程式碼中自行編寫 HTML、路由和保存方式。範例用明文儲存，請只使用測試金鑰。詳見 [應用程式網頁與移植說明](APP_WEB.md)。
+選擇語言，按「載入網頁範例」→「執行」→「開啟應用網頁」。在程式碼中自行編寫 HTML、路由和保存方式。範例用明文儲存，請只使用測試金鑰。詳見 [應用程式網頁與移植說明](doc/APP_WEB.md)。
 
 ## 各平台安裝注意事項
 
@@ -82,13 +82,13 @@ python3 -m venv .venv
 - **MicroPython** 預設從 `PATH` 尋找 `micropython`，也可用 `MICROPYTHON` 指定執行檔。若選單顯示 **Python (CPython)**，代表使用 Python 3 搭配部分時間函式和模擬硬體 API，語法、函式庫與時序可能和實機不同。
 - **選檔視窗** 優先使用瀏覽器的直接檔案存取功能。Windows 和 Linux 的系統選檔視窗需要桌面環境與 tkinter，可執行 `python -m tkinter` 或 `python3 -m tkinter` 檢查。
 
-若要重新檢查環境，請執行 `python3 check_setup.py`，Windows 可用 `py -3 check_setup.py`。檢查會編譯並執行簡短的 C++ 程式、測試模擬器模組及確認選檔元件是否存在，不會安裝套件。
+若要重新檢查環境，請執行 `python3 source/check_setup.py`，Windows 可用 `py -3 source/check_setup.py`。檢查會編譯並執行簡短的 C++ 程式、測試模擬器模組及確認選檔元件是否存在，不會安裝套件。
 
 ## 暫存工作階段
 
-手動測試同一個應用程式的不同設定時，在專案目錄執行 `python3 -B server.py --temporary`，Windows 使用 `py -3 -B server.py --temporary`。每次啟動都有獨立草稿和應用資料，可在同一服務內重跑程式確認資料保存。暫存模式不提供選檔與寫回原檔，正常關閉服務時會清除資料。請用 Ctrl+C 關閉服務，單獨關閉網頁仍會保留工作階段。
+手動測試同一個應用程式的不同設定時，在專案目錄執行 `python3 -B source/server.py --temporary`，Windows 使用 `py -3 -B source/server.py --temporary`。每次啟動都有獨立草稿和應用資料，可在同一服務內重跑程式確認資料保存。暫存模式不提供選檔與寫回原檔，正常關閉服務時會清除資料。請用 Ctrl+C 關閉服務，單獨關閉網頁仍會保留工作階段。
 
-加入 `--mcp-readonly` 可開放唯讀查詢。在網頁的「MCP 連線管理」查看連線、關閉事件查詢或撤銷權限。詳細操作和資源上限見 [MCP 說明](MCP.md#資料與權限)。
+加入 `--mcp-readonly` 可開放唯讀查詢。在網頁的「MCP 連線管理」查看連線、關閉事件查詢或撤銷權限。詳細操作和資源上限見 [MCP 說明](doc/MCP.md#資料與權限)。
 
 **暫存目錄只用於分開資料。** 手動執行的程式仍能使用目前帳號的檔案和網路權限，請只執行可信任的程式。
 

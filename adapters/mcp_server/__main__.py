@@ -100,7 +100,7 @@ def serve(session, *, ai=False):
 
     def document(name, description):
         # Register only bundled documents. Never resolve a path supplied by a client.
-        body = (Path(__file__).parent / "docs" / (name + ".md")).read_text(
+        body = (Path(__file__).resolve().parents[2] / "doc" / "mcp" / (name + ".md")).read_text(
             encoding="utf-8"
         )
 

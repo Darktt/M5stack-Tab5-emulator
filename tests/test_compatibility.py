@@ -23,10 +23,12 @@ class Compatibility(unittest.TestCase):
         shutil.copytree(ROOT / 'emulator', Path(folder.name) / 'emulator',
                         ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copytree(ROOT / 'examples', Path(folder.name) / 'examples')
-        for name in ('app_web.py', 'WebServer.h', 'Preferences.h', 'Tab5.html', 'server.py', 'M5Unified.h', 'M5.py', 'machine.py'):
-            shutil.copy(ROOT / name, folder.name)
+        shutil.copytree(
+            ROOT / "source", Path(folder.name) / "source",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
         server = subprocess.Popen(
-            [sys.executable, '-B', 'server.py'], cwd=folder.name,
+            [sys.executable, '-B', 'source/server.py'], cwd=folder.name,
             env=dict(os.environ, TEST_ONLY='1', PYTHONUTF8='1'),
             stdout=subprocess.PIPE, text=True, encoding='utf-8',
         )

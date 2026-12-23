@@ -70,14 +70,14 @@ def install():
                 "mcpServers": {
                     "tab5": {
                         "command": str(PYTHON),
-                        "args": ["-B", str(ROOT / "tab5_mcp.py")],
+                        "args": ["-B", str(ROOT / "source" / "tab5_mcp.py")],
                     }
                 }
             },
             indent=2,
         )
     )
-    print("For read-only Attach, see MCP.md.")
+    print("For read-only Attach, see doc/MCP.md.")
 
 
 if __name__ == "__main__":
@@ -86,7 +86,7 @@ if __name__ == "__main__":
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print("MCP installation failed:", exc, file=sys.stderr)
         print(
-            "Check Python 3.10+, venv, ensurepip and network access. See MCP.md.",
+            "Check Python 3.10+, venv, ensurepip and network access. See doc/MCP.md.",
             file=sys.stderr,
         )
         sys.exit(1)

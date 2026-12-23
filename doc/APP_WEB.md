@@ -6,7 +6,7 @@
 
 ## 修改應用程式
 
-| 功能 | [Arduino C++](examples/AppSettings/AppSettings.ino) | [MicroPython](examples/AppSettings/main.py) |
+| 功能 | [Arduino C++](../examples/AppSettings/AppSettings.ino) | [MicroPython](../examples/AppSettings/main.py) |
 | --- | --- | --- |
 | HTML、CSS、表單 | `page()` | `page()` |
 | 路由 | `server.on()` 和 `handleClient()` | `socket`、`request()` 和 `route()` |

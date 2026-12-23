@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 SOURCE = Path(__file__).with_name("pinmap.json")
-HTML = SOURCE.parents[2] / "Tab5.html"
+HTML = SOURCE.parents[2] / "source" / "Tab5.html"
 MARKER = '<script id="tab5-pinmap" type="application/json">\n'
 
 

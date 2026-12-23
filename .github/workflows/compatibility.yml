@@ -47,7 +47,7 @@ jobs:
             echo 'MICROPYTHON=__use_cpython__' >> "$GITHUB_ENV"
           fi
       - name: Check dependencies and compile C++17
-        run: python -B check_setup.py
+        run: python -B source/check_setup.py
       - name: Test local API, C++, Python and simulated hardware
         run: python -B -m unittest discover -s tests -v
 

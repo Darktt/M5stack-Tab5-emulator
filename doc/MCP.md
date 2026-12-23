@@ -1,6 +1,6 @@
 # Tab5 MCP 與事件同步
 
-[回到 README](README.md) · [架構與 Roadmap](ARCHITECTURE.md)
+[回到 README](../README.md) · [架構與 Roadmap](ARCHITECTURE.md)
 
 平常照原本方式開啟 `Start` 即可。一般啟動器不載入 MCP SDK，也不開啟唯讀連線。若要讓 AI 查詢正在執行的程式，請選 **Attach**。
 
@@ -10,20 +10,20 @@
 
 | 作業系統 | 選用安裝器 | MCP 用戶端的執行檔 |
 | --- | --- | --- |
-| macOS | 雙擊 [Install-MCP.command](Install-MCP.command) | `.venv-mcp/bin/python` |
-| Windows | 雙擊 [Install-MCP.bat](Install-MCP.bat) | `.venv-mcp\Scripts\python.exe` |
-| Linux | [Install-MCP.sh](Install-MCP.sh)，執行 `sh Install-MCP.sh` | `.venv-mcp/bin/python` |
+| macOS | 雙擊 [Install-MCP.command](../Install-MCP.command) | `.venv-mcp/bin/python` |
+| Windows | 雙擊 [Install-MCP.bat](../Install-MCP.bat) | `.venv-mcp\Scripts\python.exe` |
+| Linux | [Install-MCP.sh](../Install-MCP.sh)，執行 `sh Install-MCP.sh` | `.venv-mcp/bin/python` |
 
-首次安裝需連網。安裝器會建立或重用 `.venv-mcp`，依 [requirements.txt](adapters/mcp_server/requirements.txt) 安裝 SDK 及 AI 截圖用的 Pillow，檢查相依套件，並啟動空白裝置測試 stdio、文件與腳位圖。完成後會顯示 `MCP ready` 和含絕對路徑的 Launch 設定。將 `tab5` 項目合併到用戶端既有設定即可。安裝器不會自動連入個人編輯器或改寫用戶端設定。
+首次安裝需連網。安裝器會建立或重用 `.venv-mcp`，依 [requirements.txt](../adapters/mcp_server/requirements.txt) 安裝 SDK 及 AI 截圖用的 Pillow，檢查相依套件，並啟動空白裝置測試 stdio、文件與腳位圖。完成後會顯示 `MCP ready` 和含絕對路徑的 Launch 設定。將 `tab5` 項目合併到用戶端既有設定即可。安裝器不會自動連入個人編輯器或改寫用戶端設定。
 
-- **更新**　停止舊的 MCP 程序後重新執行同一個安裝器。
+- **更新**　停止舊的 MCP 程序後重新執行同一個安裝器。若用戶端原先指向專案根目錄的 `tab5_mcp.py`，請將執行參數更新為 `source/tab5_mcp.py` 的絕對路徑。
 - **移除**　先在用戶端移除 Tab5 連線，再移除專案內的 `.venv-mcp`。原本的 Start 啟動器仍可使用。
 - **Linux 缺少 venv**　Debian 或 Ubuntu 可執行 `sudo apt install python3-venv` 後重試。請用一般帳號執行 MCP 安裝器。
 - **無法啟動虛擬環境**　若搬移專案或更新 Python 後，舊環境指向不存在的執行檔，請先將 `.venv-mcp` 移至專案外備份，再重新安裝。
 
 ## Attach 到瀏覽器使用的模擬器
 
-1. 在專案目錄執行 `python3 -B server.py --mcp-readonly`，Windows 用 `py -3 -B server.py --mcp-readonly`。使用這次新開的網頁。若 Windows 找不到編譯器，請先把安裝器使用的 `C:\msys64\ucrt64\bin` 加入這個終端機的 PATH。
+1. 在專案目錄執行 `python3 -B source/server.py --mcp-readonly`，Windows 用 `py -3 -B source/server.py --mcp-readonly`。使用這次新開的網頁。若 Windows 找不到編譯器，請先把安裝器使用的 `C:\msys64\ucrt64\bin` 加入這個終端機的 PATH。
 2. 在支援 stdio 的 MCP 用戶端新增伺服器。下方是採用 `mcpServers` 格式的範例。把三處 `/path/to/Tab5` 換成專案的絕對路徑。Windows 可使用正斜線，並將執行檔改為 `.venv-mcp/Scripts/python.exe`。
 3. 連線後，在網頁執行可信任的程式。可請 AI「用 tab5_get_status 讀取目前觸控位置、加速度和 G54 電位」。瀏覽器連線後，待機時也能查詢面板輸入。停止程式會釋放觸控並清除輸出。尚未初始化的空白裝置會回傳空的 GPIO 和 `null` 感測資料。
 4. 離開 MCP 用戶端會保留網頁和程式。要關閉唯讀介面，在執行服務的終端機按 Ctrl+C。重新啟動服務後須讓用戶端重新連線。
@@ -35,7 +35,7 @@
       "command": "/path/to/Tab5/.venv-mcp/bin/python",
       "args": [
         "-B",
-        "/path/to/Tab5/tab5_mcp.py",
+        "/path/to/Tab5/source/tab5_mcp.py",
         "--attach",
         "/path/to/Tab5/.tab5-mcp.json"
       ]
@@ -70,7 +70,7 @@
   "mcpServers": {
     "tab5-ai": {
       "command": "/path/to/Tab5/.venv-mcp/bin/python",
-      "args": ["-B", "/path/to/Tab5/tab5_mcp.py", "--ai"]
+      "args": ["-B", "/path/to/Tab5/source/tab5_mcp.py", "--ai"]
     }
   }
 }
@@ -94,7 +94,7 @@
 | `tab5_set_acceleration`、`tab5_set_gyroscope` | 各傳入 `x`、`y`、`z`，分別限制在 ±2 g 和 ±360 °/s |
 | `tab5_press`、`tab5_release`、`tab5_tap` | 按下或移動、放開、點一下。`x` 為 0–1279，`y` 為 0–719，點按 `duration_ms` 為 20–2000 |
 
-可直接請 AI「用 MicroPython 寫一個持續將 G53 輸入複製到 G54 輸出的程式。將 G53 設為輸入、G54 設為輸出，編譯並執行。先確認 G54 為 LOW，再將 G53 設為 HIGH，使用設定時回傳的 cursor 當作 after 等待 G54 變為 HIGH。回報結果並停止程式。」兩種語言的完整範例見 [整合測試](adapters/mcp_server/tests/test_ai.py)。
+可直接請 AI「用 MicroPython 寫一個持續將 G53 輸入複製到 G54 輸出的程式。將 G53 設為輸入、G54 設為輸出，編譯並執行。先確認 G54 為 LOW，再將 G53 設為 HIGH，使用設定時回傳的 cursor 當作 after 等待 G54 變為 HIGH。回報結果並停止程式。」兩種語言的完整範例見 [整合測試](../adapters/mcp_server/tests/test_ai.py)。
 
 ### 擷取 AI 測試畫面
 
@@ -102,7 +102,7 @@
 2. 呼叫 `tab5_capture_screen` 並傳入該 `run_id`。回應包含 MCP `image/png` 影像及 `run_id`、`frame_id`、`width`、`height`、`orientation`。影格為 1280 × 720 RGB888，固定橫向，編號從每次執行的 1 開始。
 3. 結束後仍可擷取該次最後一張已發布的影格。接受下一次執行或編譯、替換測試程式，或中斷連線時會捨棄影格。指定舊的執行編號或尚未繪圖的執行會回傳工具錯誤。
 
-影格在 MCP 程序內以繪圖指令重建，只在記憶體保存。每批指令只發一筆 `display.updated`，執行中通常相隔至少 100 毫秒，正常結束或容器回報執行錯誤時會發布最後一批。字形和圓形邊緣可能與 Canvas 不同。可用 [雙語固定測試圖](examples/DisplayTestPattern/) 驗證，或執行 [觸控與畫面更新測試](examples/TouchDisplayTest/)。
+影格在 MCP 程序內以繪圖指令重建，只在記憶體保存。每批指令只發一筆 `display.updated`，執行中通常相隔至少 100 毫秒，正常結束或容器回報執行錯誤時會發布最後一批。字形和圓形邊緣可能與 Canvas 不同。可用 [雙語固定測試圖](../examples/DisplayTestPattern/) 驗證，或執行 [觸控與畫面更新測試](../examples/TouchDisplayTest/)。
 
 ### 隔離與限制
 
@@ -129,9 +129,9 @@
 
 | 資源 | 內容 |
 | --- | --- |
-| `tab5://docs/arduino` | [Arduino C++ API 與範例](adapters/mcp_server/docs/arduino.md) |
-| `tab5://docs/micropython` | [MicroPython API 與範例](adapters/mcp_server/docs/micropython.md) |
-| `tab5://docs/limitations` | [相容模式與移植限制](adapters/mcp_server/docs/limitations.md) |
+| `tab5://docs/arduino` | [Arduino C++ API 與範例](mcp/arduino.md) |
+| `tab5://docs/micropython` | [MicroPython API 與範例](mcp/micropython.md) |
+| `tab5://docs/limitations` | [相容模式與移植限制](mcp/limitations.md) |
 
 可請 AI「使用 `tab5_get_pin_map` 查詢 G31，說明它跟哪些內建裝置共用」或「讀取 `tab5://docs/micropython`，用模擬器支援的 API 寫一段觸控程式」。
 
@@ -173,10 +173,10 @@
 
 | 模式 | 啟動方式 | 草稿與應用設定 |
 | --- | --- | --- |
-| 個人 | 原本的 Start 或 `python3 -B server.py` | 保留專案內的草稿和應用資料，允許使用者開啟及儲存檔案 |
-| 暫存手動測試 | `python3 -B server.py --temporary` | 每次啟動建立私有暫存目錄。同一服務重跑可沿用，跨服務不共用。停用開啟檔案、儲存和另存新檔 |
-| 自動化 Launch | MCP 用戶端啟動 `tab5_mcp.py`，不帶參數 | 獨立空白裝置，核心拒絕編譯、執行與硬體輸入。沒有編輯器和個人資料路由 |
-| AI 沙箱 | `tab5_mcp.py --ai` | 僅保存本次連線的記憶體測試副本，每次編譯或執行使用新容器 |
+| 個人 | 原本的 Start 或 `python3 -B source/server.py` | 保留專案內的草稿和應用資料，允許使用者開啟及儲存檔案 |
+| 暫存手動測試 | `python3 -B source/server.py --temporary` | 每次啟動建立私有暫存目錄。同一服務重跑可沿用，跨服務不共用。停用開啟檔案、儲存和另存新檔 |
+| 自動化 Launch | MCP 用戶端啟動 `source/tab5_mcp.py`，不帶參數 | 獨立空白裝置，核心拒絕編譯、執行與硬體輸入。沒有編輯器和個人資料路由 |
+| AI 沙箱 | `source/tab5_mcp.py --ai` | 僅保存本次連線的記憶體測試副本，每次編譯或執行使用新容器 |
 
 兩種網頁模式都可加上 `--mcp-readonly`。Windows 請將 `python3` 換成 `py -3`。個人模式使用 `.tab5-mcp.json`。暫存模式使用 `.tab5-mcp-<工作階段 ID>.json`，可同時啟動多份。請以終端機顯示的檔名設定 `--attach`。
 
@@ -224,4 +224,4 @@ python3 -B -m unittest discover -s tests -v
 | 3 | 獨立資料目錄、逐一授權與撤銷、執行限制、斷線清理及禁止自動執行 | 一般模式限手動執行可信任的程式 |
 | 4 | stdio、Launch、Attach、7 個工具、11 個資源、3 個選用安裝器 | Windows 與 Linux 原生環境驗證 |
 | 5 | Linux 容器隔離、14 個測試工具、兩種語言、結構化錯誤與虛擬硬體 | 觸控前後的畫面驗證 |
-| 6 | 無頭影格、雙語觸控畫面驗證、AI 沙箱截圖與 [獨立 CLI](README.md#無頭命令列) | — |
+| 6 | 無頭影格、雙語觸控畫面驗證、AI 沙箱截圖與 [獨立 CLI](../README.md#無頭命令列) | — |

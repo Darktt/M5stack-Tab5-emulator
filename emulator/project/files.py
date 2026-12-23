@@ -75,7 +75,7 @@ def file_op(action, x):
     parent = p.parent.resolve()
     if any(
         parent.is_relative_to(root / sub)
-        for sub in ("emulator", "adapters", ".venv-mcp")
+        for sub in ("source", "emulator", "adapters", ".venv-mcp")
     ) or (
         parent == root
         and p.name.lower()

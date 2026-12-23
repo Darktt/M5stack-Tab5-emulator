@@ -26,5 +26,5 @@ if (( ${#packages} )); then
   brew install "${packages[@]}"
   rehash
 fi
-python3 -B check_setup.py
+python3 -B source/check_setup.py
 echo '完成。請雙擊 Start.command 啟動。'

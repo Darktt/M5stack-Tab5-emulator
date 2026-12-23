@@ -248,11 +248,11 @@ class RuntimeManager:
                     self._end(reason)
 
     def _execute(self, current, language, code, initial, write):
-        root = self.root
+        source = self.root / "source"
         with tempfile.TemporaryDirectory(dir=self.workspace.work_dir) as d:
             p = Path(d)
             for f in ["M5Unified.h", "machine.py", "M5.py"]:
-                shutil.copy(root / f, p)
+                shutil.copy(source / f, p)
             env = self.workspace.environment()
             marker = re.match(
                 r"\s*(?://|#)\s*tab5-app:\s*([A-Za-z0-9_-]{1,48})[ \t]*\r?$",
@@ -278,8 +278,8 @@ class RuntimeManager:
             (p / "pins").write_text(initial)
             if language == "cpp":
                 for filename in ("WebServer.h", "Preferences.h"):
-                    if (root / filename).is_file():
-                        shutil.copy(root / filename, p)
+                    if (source / filename).is_file():
+                        shutil.copy(source / filename, p)
                 if not compiler:
                     write(
                         "找不到 C++17 編譯器。請安裝 g++ 或 clang++ 並加入 PATH。".encode()
@@ -355,7 +355,7 @@ class RuntimeManager:
                                         )
                         if line.strip() == b"@web":
                             if language == "cpp" and not bridge:
-                                from app_web import start_bridge
+                                from source.app_web import start_bridge
 
                                 bridge = start_bridge(p)
                                 web_port = bridge.server_port

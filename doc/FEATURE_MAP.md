@@ -1,6 +1,6 @@
 # M5Stack Tab5 模擬器功能關聯圖
 
-[回到 README](README.md) · [執行與預覽](#執行與預覽) · [虛擬硬體](#虛擬硬體) · [檔案與草稿](#檔案與草稿) · [安裝與測試](#安裝與測試)
+[回到 README](../README.md) · [執行與預覽](#執行與預覽) · [虛擬硬體](#虛擬硬體) · [檔案與草稿](#檔案與草稿) · [安裝與測試](#安裝與測試)
 
 箭頭表示操作或資料流向。圖中「螢幕」指瀏覽器內的 1280 × 720 畫布。以 **G53 控制 G54** 為例，面板送出 G53 電位，程式讀取後決定 G54 的輸出，最後由面板顯示結果。兩腳之間的關係由程式定義。
 
@@ -100,7 +100,7 @@ flowchart TD
 
 - 本機版可透過瀏覽器檔案介面或服務的 `/file/save` 寫入。Safari 使用本機服務時可直接寫回原檔。若原檔已被其他程式修改，覆寫前會要求確認。
 - 自動儲存只更新草稿。重新整理後若要寫回原檔，需重新選定位置。直接開啟 HTML 且瀏覽器不支援直接寫入時，只能下載副本。
-- `.tab5-drafts.json` 已列入 [Git 忽略規則](.gitignore)。測試在獨立暫存目錄中執行，不讀取個人草稿。
+- `.tab5-drafts.json` 已列入 [Git 忽略規則](../.gitignore)。測試在獨立暫存目錄中執行，不讀取個人草稿。
 
 ## 應用程式網頁
 
@@ -138,19 +138,19 @@ flowchart TD
     Tests -->|啟動獨立服務| Server
 ```
 
-[相容性工作流程](.github/workflows/compatibility.yml) 在每個環境檢查 C++17 和 Python 執行環境。[整合測試](tests/test_compatibility.py) 透過本機 HTTP 服務執行兩種語言的程式，驗證觸控、IMU、繪圖與 GPIO。瀏覽器排版、原生選檔對話框、全新系統的完整安裝及實機接線仍需另行驗證。
+[相容性工作流程](../.github/workflows/compatibility.yml) 在每個環境檢查 C++17 和 Python 執行環境。[整合測試](../tests/test_compatibility.py) 透過本機 HTTP 服務執行兩種語言的程式，驗證觸控、IMU、繪圖與 GPIO。瀏覽器排版、原生選檔對話框、全新系統的完整安裝及實機接線仍需另行驗證。
 
 ### 程式碼索引
 
 | 要調整的功能 | 對應檔案 |
 | --- | --- |
-| 編輯器、螢幕、腳位圖、感測器面板 | [Tab5.html](Tab5.html) |
-| 編譯、執行、停止、檔案與草稿 | [server.py](server.py) |
-| C++ 硬體介面 | [M5Unified.h](M5Unified.h) |
-| Python 顯示、觸控、IMU 與 GPIO | [M5.py](M5.py)、[machine.py](machine.py) |
-| 安裝與相依套件檢查 | [README.md](README.md)、[check_setup.py](check_setup.py) |
-| [AI 沙箱](MCP.md#ai-沙箱) | [操作工具](adapters/mcp_server/actions.py)、[工作階段與容器](emulator/sandbox)、[整合測試](adapters/mcp_server/tests/test_ai.py) |
-| 唯讀 MCP 工具、文件與安裝 | [轉接器](adapters/mcp_server/__main__.py)、[文件](adapters/mcp_server/docs)、[安裝程式](adapters/mcp_server/install.py) |
-| GPIO 與接頭配置 | [pinmap.json](emulator/hardware/pinmap.json)、[查詢與離線同步](emulator/hardware/pinmap.py) |
+| 編輯器、螢幕、腳位圖、感測器面板 | [Tab5.html](../source/Tab5.html) |
+| 編譯、執行、停止、檔案與草稿 | [server.py](../source/server.py) |
+| C++ 硬體介面 | [M5Unified.h](../source/M5Unified.h) |
+| Python 顯示、觸控、IMU 與 GPIO | [M5.py](../source/M5.py)、[machine.py](../source/machine.py) |
+| 安裝與相依套件檢查 | [README.md](../README.md)、[check_setup.py](../source/check_setup.py) |
+| [AI 沙箱](MCP.md#ai-沙箱) | [操作工具](../adapters/mcp_server/actions.py)、[工作階段與容器](../emulator/sandbox)、[整合測試](../adapters/mcp_server/tests/test_ai.py) |
+| 唯讀 MCP 工具、文件與安裝 | [轉接器](../adapters/mcp_server/__main__.py)、[文件](mcp)、[安裝程式](../adapters/mcp_server/install.py) |
+| GPIO 與接頭配置 | [pinmap.json](../emulator/hardware/pinmap.json)、[查詢與離線同步](../emulator/hardware/pinmap.py) |
 
 更新腳位時請修改 `emulator/hardware/pinmap.json`，再從專案目錄執行 `python3 -B -m emulator.hardware.pinmap`，Windows 使用 `py -3 -B -m emulator.hardware.pinmap`。這會更新 `Tab5.html` 的內嵌副本，保留單檔離線操作。自動測試會檢查兩者一致。

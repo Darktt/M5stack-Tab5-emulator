@@ -10,12 +10,12 @@
 
 | 領域 | 目前實作 | 目標 |
 | --- | --- | --- |
-| 服務與執行 | [server.py](server.py) 處理 HTTP 與事件串流。[草稿模組](emulator/project/drafts.py) 以版本控制寫入。[RuntimeManager](emulator/runtime/manager.py) 管理編譯、程序與應用網站，[檔案模組](emulator/project/files.py) 負責選檔和存檔 | 將生命週期移入核心，每個工作階段獨立管理一個執行中的程式 |
-| 編輯與除錯 | [Tab5.html](Tab5.html) 管理編輯器、行號、錯誤定位和輸出 | 核心保存程式版本與結構化診斷，瀏覽器負責互動 |
+| 服務與執行 | [server.py](../source/server.py) 處理 HTTP 與事件串流。[草稿模組](../emulator/project/drafts.py) 以版本控制寫入。[RuntimeManager](../emulator/runtime/manager.py) 管理編譯、程序與應用網站，[檔案模組](../emulator/project/files.py) 負責選檔和存檔 | 將生命週期移入核心，每個工作階段獨立管理一個執行中的程式 |
+| 編輯與除錯 | [Tab5.html](../source/Tab5.html) 管理編輯器、行號、錯誤定位和輸出 | 核心保存程式版本與結構化診斷，瀏覽器負責互動 |
 | 虛擬硬體 | 瀏覽器產生輸入，服務以執行目錄中的 `pins` 檔傳給程式 | 核心統一管理 GPIO、IMU、觸控，由轉接器提交操作 |
 | 顯示 | 程式輸出繪圖指令，瀏覽器以 Canvas 呈現 | 核心維護可截圖的畫面，瀏覽器和 AI 可取得同一幀 |
-| 應用程式網頁 | C++ 透過 [app_web.py](app_web.py) 轉送請求，MicroPython 範例自行監聽 socket | 保留應用程式自訂 HTML、路由和保存方式。依工作階段隔離網址與資料 |
-| 自動測試 | [現有測試](tests/test_compatibility.py) 可在沒有瀏覽器時啟動服務並驗證程式輸出 | 擴充至完整無頭操作、畫面比對、權限與多工作階段測試 |
+| 應用程式網頁 | C++ 透過 [app_web.py](../source/app_web.py) 轉送請求，MicroPython 範例自行監聽 socket | 保留應用程式自訂 HTML、路由和保存方式。依工作階段隔離網址與資料 |
+| 自動測試 | [現有測試](../tests/test_compatibility.py) 可在沒有瀏覽器時啟動服務並驗證程式輸出 | 擴充至完整無頭操作、畫面比對、權限與多工作階段測試 |
 
 ## 2. 模組與依賴方向
 
@@ -50,7 +50,7 @@ flowchart TB
 下列路徑描述最終責任分配。搬移時保留根目錄的啟動入口，逐步更新測試與文件。
 
 ```text
-server.py                   原有啟動器相容入口
+source/                     server.py、tab5_mcp.py、check_setup.py、網頁與模擬用標頭及模組
 emulator/
   core/                     Emulator、Session、State、Event Bus、Capabilities
   runtime/                  共用執行介面、編譯器、直譯器、程序管理
@@ -93,7 +93,7 @@ tests/                      核心、硬體、執行環境、Web、CLI、MCP 測
 
 ## 4. 工作階段與狀態同步
 
-目前由 [Events](emulator/core/events.py) 在同一把鎖下產生連續的事件序號與快照。網頁接收 SSE，MCP 透過 `tab5_get_events` 依序號查詢。除了 `code_revision` 和 `state_revision`，另用 `input_revision` 避免 GPIO 輸出更新干擾面板輸入。詳見 [同步與重連](MCP.md#事件同步與重連)。
+目前由 [Events](../emulator/core/events.py) 在同一把鎖下產生連續的事件序號與快照。網頁接收 SSE，MCP 透過 `tab5_get_events` 依序號查詢。除了 `code_revision` 和 `state_revision`，另用 `input_revision` 避免 GPIO 輸出更新干擾面板輸入。詳見 [同步與重連](MCP.md#事件同步與重連)。
 
 ### 執行與資料邊界
 
@@ -209,7 +209,7 @@ flowchart LR
 
 ### 階段 8 第 1 段 · 離線裝置選擇
 
-[DeviceSession](emulator/devices/__init__.py) 只向呼叫者提供的裝置清單查詢。這一段沒有 USB 或 Wi-Fi 探索器，也沒有新增 MCP 工具。既有瀏覽器、CLI 和 AI 模式仍使用原本的虛擬裝置。可用現有的 `RuntimeManager.snapshot` 或 `Lab.snapshot` 建立唯讀轉接器。
+[DeviceSession](../emulator/devices/__init__.py) 只向呼叫者提供的裝置清單查詢。這一段沒有 USB 或 Wi-Fi 探索器，也沒有新增 MCP 工具。既有瀏覽器、CLI 和 AI 模式仍使用原本的虛擬裝置。可用現有的 `RuntimeManager.snapshot` 或 `Lab.snapshot` 建立唯讀轉接器。
 
 ```python
 from emulator.devices import DeviceSession, VirtualTab5
@@ -226,30 +226,30 @@ session.disconnect()
 - `discover()` 只列出已連線裝置的識別碼、型號和虛擬標記，即使只有一台也需明確選擇。`status()` 回報連線狀態與目前選定的識別碼。未知識別碼回報 `not_found`，空白或重複識別碼回報 `invalid_device_id`。選擇失敗會清除舊目標。
 - `capabilities()` 列出此介面支援的唯讀資料。虛擬裝置可讀 GPIO、IMU 與單點觸控。未選定、功能不支援、連線中斷與一般讀取失敗分別由 `DeviceError.reason` 回報 `not_selected`、`unsupported`、`disconnected`、`failed`。
 - 同一連線必須持續提供同一個轉接器物件。同步呼叫時重新核對清單，讀取完成後也會再核對。若裝置消失、換成同名的新物件，或讀取時發生 `ConnectionError`，便作廢舊選擇，不回傳過期資料。需重新選定才可繼續，不自動切換裝置。沒有背景監聽或並行操作支援。
-- [離線測試](tests/test_devices.py) 使用記憶體內的假裝置與虛擬硬體快照。執行 `python3 -B -m unittest discover -s tests -p test_devices.py -v` 即可，不需要 Docker 或實機。
+- [離線測試](../tests/test_devices.py) 使用記憶體內的假裝置與虛擬硬體快照。執行 `python3 -B -m unittest discover -s tests -p test_devices.py -v` 即可，不需要 Docker 或實機。
 
 ### 階段 8 第 2 段 · 模擬 USB Serial
 
-[SerialDiscovery](emulator/devices/usb_serial.py) 接受由呼叫者提供的記憶體模擬埠清單。每個 `SimulatedPort` 代表一次插入，重插需建立新物件。探索只查看模擬的產品名稱與序號，略過離線、非 Tab5 或序號格式不符的裝置。序號限 1–64 個英數字、底線或連字號。重複識別碼沿用 `DeviceSession` 的拒絕規則。清單中的裝置在首次查詢前仍是待核對的候選裝置。
+[SerialDiscovery](../emulator/devices/usb_serial.py) 接受由呼叫者提供的記憶體模擬埠清單。每個 `SimulatedPort` 代表一次插入，重插需建立新物件。探索只查看模擬的產品名稱與序號，略過離線、非 Tab5 或序號格式不符的裝置。序號限 1–64 個英數字、底線或連字號。重複識別碼沿用 `DeviceSession` 的拒絕規則。清單中的裝置在首次查詢前仍是待核對的候選裝置。
 
 1. 明確選擇後，首次呼叫 `capabilities()` 或 `read()` 才送出 `identify`。回應的 `data` 是能力名稱陣列。只保留 `imu`、`gpio`、`touch` 中實際支援的項目，快取限同一個連線物件。
 2. `read` 請求附上 `channel`，回應的 `data` 必須是 JSON 物件。每次收到回應都核對 `version`、`seq`、`op`、`model` 與 `serial`。型號或序號不符視為斷線，清除選擇。識別與讀取之間若換機，也不會向替代裝置發送讀取命令。
 3. 此模擬協定採 UTF-8 JSON，每行一筆，以 LF 結尾，版本為 1。每次請求對應一筆回應，可分段傳回，含換行最多 4096 位元組。格式、版本、操作或序列號不符回報 `invalid_response`。未收到換行就遇到空片段或資料結束，模擬逾時並回報 `failed`。連線消失時回報 `disconnected`。
 
-[離線測試](tests/test_usb_serial.py) 以位元組模擬請求和回應。執行 `python3 -B -m unittest discover -s tests -p test_usb_serial.py -v` 即可。不使用主機序列埠、USB 掃描或 pySerial。協定僅供測試，尚未驗證韌體、真實傳輸時限或裝置身分認證。
+[離線測試](../tests/test_usb_serial.py) 以位元組模擬請求和回應。執行 `python3 -B -m unittest discover -s tests -p test_usb_serial.py -v` 即可。不使用主機序列埠、USB 掃描或 pySerial。協定僅供測試，尚未驗證韌體、真實傳輸時限或裝置身分認證。
 
 ### 階段 8 第 3 段 · 模擬 Wi-Fi
 
-[WifiDiscovery](emulator/devices/wifi.py) 只讀取呼叫者提供的記憶體公告。每個 `SimulatedEndpoint` 代表一次連線，包含型號、序號、IPv4 位址與連接埠、到期時間及模擬回應函式。可更新同一物件的 `expires_at` 續期，重新連線必須換新物件。測試用手動時鐘推進時間，不開啟 socket 或掃描區域網路。
+[WifiDiscovery](../emulator/devices/wifi.py) 只讀取呼叫者提供的記憶體公告。每個 `SimulatedEndpoint` 代表一次連線，包含型號、序號、IPv4 位址與連接埠、到期時間及模擬回應函式。可更新同一物件的 `expires_at` 續期，重新連線必須換新物件。測試用手動時鐘推進時間，不開啟 socket 或掃描區域網路。
 
 - 探索和選擇不發送封包。略過離線、過期、型號不符或序號與位址格式無效的公告。重複序號回報 `invalid_device_id`，多份公告共用同一位址與連接埠時回報 `ambiguous_endpoint`。
-- 選定後首次查詢才進行 `identify`。Wi-Fi 與 USB Serial 共用[唯讀協定](emulator/devices/_protocol.py)，支援 `imu`、`gpio`、`touch` 的交集。Wi-Fi 每次以一個 UTF-8 JSON 資料包模擬請求，回應最多 4096 位元組。另核對來源位址、連接埠和連線識別碼 `session`，避免重連時誤收舊回應。
+- 選定後首次查詢才進行 `identify`。Wi-Fi 與 USB Serial 共用[唯讀協定](../emulator/devices/_protocol.py)，支援 `imu`、`gpio`、`touch` 的交集。Wi-Fi 每次以一個 UTF-8 JSON 資料包模擬請求，回應最多 4096 位元組。另核對來源位址、連接埠和連線識別碼 `session`，避免重連時誤收舊回應。
 - 遺失單一封包（回應為 `None`）回報 `failed`，不自動重試。來源或請求資訊不符回報 `invalid_response`。離線、公告到期、位址變更、端點替換或裝置身分不符會中止操作並清除選擇。重新選擇後才能繼續。
-- [離線測試](tests/test_wifi.py) 可用 `python3 -B -m unittest discover -s tests -p test_wifi.py -v` 重跑。此模型沒有實際 Wi-Fi 配對、網路探索、加密或身分認證。`session` 只用來比對回應。未驗證真實網路時序或 Tab5 韌體。
+- [離線測試](../tests/test_wifi.py) 可用 `python3 -B -m unittest discover -s tests -p test_wifi.py -v` 重跑。此模型沒有實際 Wi-Fi 配對、網路探索、加密或身分認證。`session` 只用來比對回應。未驗證真實網路時序或 Tab5 韌體。
 
 ### 階段 8 第 4 段 · 離線部署模擬
 
-[simulate_deployment](emulator/devices/deployment.py) 只接受已選定的模擬 USB Serial 或 Wi-Fi 裝置。測試端點在記憶體內保存位元組，不執行程式。原有 `DeviceSession.read()` 仍只提供唯讀資料，沒有新增 MCP、CLI 或瀏覽器部署入口。
+[simulate_deployment](../emulator/devices/deployment.py) 只接受已選定的模擬 USB Serial 或 Wi-Fi 裝置。測試端點在記憶體內保存位元組，不執行程式。原有 `DeviceSession.read()` 仍只提供唯讀資料，沒有新增 MCP、CLI 或瀏覽器部署入口。
 
 | 操作 | 輸入 | 模擬目標 |
 | --- | --- | --- |
@@ -261,17 +261,17 @@ session.disconnect()
 3. `begin` 指定目標與內容摘要，`chunk` 每次傳送最多 1024 位元組並核對傳輸識別碼及下一筆位移。測試端點收到 `finish` 後核對長度與摘要，通過後才替換模擬內容。呼叫端再核對回執中的目標與摘要。
 4. `DeploymentError` 提供 `stage`、`reason` 與 `outcome_unknown`。未授權、能力不足、換機、拒絕寫入、傳輸逾時、摘要不符與斷線可分別判斷。若已送出 `finish` 卻未取得可信的結果，標記結果未確定，不自動重試。斷線後須重新選擇及授權。
 
-執行 `python3 -B -m unittest discover -s tests -p test_deployment.py -v` 重跑[部署測試](tests/test_deployment.py)。這些案例沒有編譯 Arduino、驗證實機韌體格式、執行 MicroPython、重置裝置或存取實體儲存媒體。模擬授權與摘要核對不能取代實機身分認證或韌體簽章驗證。
+執行 `python3 -B -m unittest discover -s tests -p test_deployment.py -v` 重跑[部署測試](../tests/test_deployment.py)。這些案例沒有編譯 Arduino、驗證實機韌體格式、執行 MicroPython、重置裝置或存取實體儲存媒體。模擬授權與摘要核對不能取代實機身分認證或韌體簽章驗證。
 
 ### 階段 8 第 5 段 · 離線 Serial Monitor
 
-[SerialMonitor 與 SerialLog](emulator/devices/serial_monitor.py) 在模擬 USB Serial 或 Wi-Fi 通道上使用 `identify`、`serial_status` 和 `serial_logs`。先明確選擇裝置，確認支援 `serial_monitor`，再由可信任呼叫端以 `approve(stream)` 核准讀取該裝置、語言與執行輪次的日誌。回傳值必須為 `True`。唯讀硬體查詢不會取得日誌權限。
+[SerialMonitor 與 SerialLog](../emulator/devices/serial_monitor.py) 在模擬 USB Serial 或 Wi-Fi 通道上使用 `identify`、`serial_status` 和 `serial_logs`。先明確選擇裝置，確認支援 `serial_monitor`，再由可信任呼叫端以 `approve(stream)` 核准讀取該裝置、語言與執行輪次的日誌。回傳值必須為 `True`。唯讀硬體查詢不會取得日誌權限。
 
 1. 每次執行建立獨立的 `SerialLog(run_id, language)`，使用新的執行識別碼與 `cpp` 或 `py`。只將序列輸出位元組交給 `feed()`，不要混入模擬器繪圖、GPIO 或錯誤通道。支援分段 UTF-8、LF、CRLF、空白行。`finish()` 會送出最後尚未換行的內容，`finish(failed=True)` 可模擬執行失敗。
 2. 裝置端只在記憶體保留最近 128 行，每行最多 256 位元組。每個監視器獨立追蹤游標，`read()` 每次最多讀取兩行。`dropped` 表示已被覆蓋而無法讀取的行數。空頁且 `eof=False` 表示尚無新行。末頁的 `failure` 可回報 `runtime_failed`，讀完末頁後自動關閉，也可手動 `close()`。
 3. 逾時回報 `timeout`，保留游標供手動重讀。超長行、無效編碼、錯誤回應、重跑、重新選擇或斷線會使監視器失效。換機時丟棄延遲回應，不自動切換到其他裝置。重新開啟需再次授權。
 
-[離線測試](tests/test_serial_monitor.py) 執行[固定雙語範例](examples/SerialMonitor/)。C++17 測試用 `TAB5_MONITOR_TEST` 啟用範例內的 Serial 輸出轉接器，MicroPython 由原生直譯器執行。缺少對應工具時會略過該語言的輸出測試。以 `python3 -B -m unittest discover -s tests -p test_serial_monitor.py -v` 重跑。
+[離線測試](../tests/test_serial_monitor.py) 執行[固定雙語範例](../examples/SerialMonitor/)。C++17 測試用 `TAB5_MONITOR_TEST` 啟用範例內的 Serial 輸出轉接器，MicroPython 由原生直譯器執行。缺少對應工具時會略過該語言的輸出測試。以 `python3 -B -m unittest discover -s tests -p test_serial_monitor.py -v` 重跑。
 
 本段採同步輪詢，不開啟實體串列埠，沒有新增瀏覽器、CLI 或 MCP 日誌入口。一般模擬器與 Docker 的繪圖協定維持原狀。讀取結果包含原始文字，未自動遮蔽敏感資料，請勿在範例中輸出憑證或真實金鑰。
 
@@ -281,9 +281,9 @@ session.disconnect()
 
 ## 7. 權限與資料保護
 
-MCP 預設停用。目前 [Workspace](emulator/core/workspace.py) 管理個人、暫存和自動化資料目錄，[Access](emulator/core/access.py) 管理每條唯讀連線的權限與到期時間，[Limits](emulator/runtime/limits.py) 管理編譯及執行預算。使用者可在網頁逐條停用事件存取或撤銷連線。詳見 [目前的限制與操作](MCP.md#資料與權限)。
+MCP 預設停用。目前 [Workspace](../emulator/core/workspace.py) 管理個人、暫存和自動化資料目錄，[Access](../emulator/core/access.py) 管理每條唯讀連線的權限與到期時間，[Limits](../emulator/runtime/limits.py) 管理編譯及執行預算。使用者可在網頁逐條停用事件存取或撤銷連線。詳見 [目前的限制與操作](MCP.md#資料與權限)。
 
-下表為最終權限規劃。目前提供唯讀和獨立 AI 測試兩種模式。[AI 工具](adapters/mcp_server/actions.py) 只在 [Lab](emulator/sandbox/lab.py) 成功建立後註冊。Lab 重用 HardwareState 和 Events，與瀏覽器的 RuntimeManager 分開。[Docker 後端](emulator/sandbox/docker.py) 逐次建立容器，[容器內的工作程式](emulator/sandbox/worker.py) 驗證隔離後才接收測試程式。每個 stdio 程序只有一份記憶體中的測試副本，無法升級 Attach 權限。
+下表為最終權限規劃。目前提供唯讀和獨立 AI 測試兩種模式。[AI 工具](../adapters/mcp_server/actions.py) 只在 [Lab](../emulator/sandbox/lab.py) 成功建立後註冊。Lab 重用 HardwareState 和 Events，與瀏覽器的 RuntimeManager 分開。[Docker 後端](../emulator/sandbox/docker.py) 逐次建立容器，[容器內的工作程式](../emulator/sandbox/worker.py) 驗證隔離後才接收測試程式。每個 stdio 程序只有一份記憶體中的測試副本，無法升級 Attach 權限。
 
 | 操作 | 唯讀 | 硬體測試 | 開發 | 完整存取 |
 | --- | --- | --- | --- | --- |
@@ -310,7 +310,7 @@ MCP 預設停用。目前 [Workspace](emulator/core/workspace.py) 管理個人�
 
 MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安裝於 `.venv-mcp/`。一般安裝器不建立該環境。[MCP.md](MCP.md) 記錄客戶端設定、連線、權限、工具、疑難排解及移除方式。
 
-[GitHub Actions](.github/workflows/compatibility.yml) 分開執行獨立模式與選用 MCP 測試。每個平台以自己的安裝入口建立環境，再驗證 stdio、資源內容、文件範例與權限。
+[GitHub Actions](../.github/workflows/compatibility.yml) 分開執行獨立模式與選用 MCP 測試。每個平台以自己的安裝入口建立環境，再驗證 stdio、資源內容、文件範例與權限。
 
 | 測試工作 | 驗收重點 |
 | --- | --- |
@@ -340,4 +340,4 @@ MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安�
 
 ### 第一個里程碑
 
-完成階段 0–4 後，使用者可以選擇安裝唯讀 MCP，讓 AI 查詢裝置能力、API 支援範圍與硬體狀態。這個里程碑的重點是驗證模組邊界、權限和獨立運作能力。階段 5 另以 [AI 沙箱](MCP.md#ai-沙箱) 開放測試副本與虛擬輸入。階段 6 已提供 AI 測試畫面擷取，並驗證雙語程式在 Canvas 與無頭影格中的觸控前後變化。[獨立 CLI](README.md#無頭命令列) 可在 Docker 沙箱執行程式、注入單次點按並輸出 PNG。
+完成階段 0–4 後，使用者可以選擇安裝唯讀 MCP，讓 AI 查詢裝置能力、API 支援範圍與硬體狀態。這個里程碑的重點是驗證模組邊界、權限和獨立運作能力。階段 5 另以 [AI 沙箱](MCP.md#ai-沙箱) 開放測試副本與虛擬輸入。階段 6 已提供 AI 測試畫面擷取，並驗證雙語程式在 Canvas 與無頭影格中的觸控前後變化。[獨立 CLI](../README.md#無頭命令列) 可在 Docker 沙箱執行程式、注入單次點按並輸出 PNG。

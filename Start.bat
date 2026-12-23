@@ -6,7 +6,7 @@ set "PATH=C:\msys64\ucrt64\bin;%PATH%"
 call :python
 :start
 if not defined PY goto restart
-%PY% -B server.py
+%PY% -B source\server.py
 if errorlevel 1 goto fail
 popd
 exit /b 0
