@@ -106,7 +106,7 @@
 
 ### 隔離與限制
 
-- 工作階段只在記憶體保留程式、硬體狀態和最新影格。每次編譯或執行建立一次性容器，不掛載專案、家目錄或 Docker socket。沒有對外網路，只有容器內的 loopback。無法連到個人編輯器、保存應用資料或使用應用設定網站。
+- 工作階段只在記憶體保留程式、硬體狀態和最新影格。每次編譯或執行建立一次性容器，不掛載專案、家目錄或 Docker socket。沒有對外網路，只有容器內的 loopback。無法連到個人編輯器、保存應用資料或使用應用設定網站。[設定網頁整合測試](APP_WEB.md#docker-沙箱設定網頁測試)只在測試容器內執行，未新增 MCP 工具。
 - 使用非 root 身分，移除 Linux capabilities，禁止提升權限，檢查 seccomp、唯讀根檔案系統和資源上限。每個容器最多 1 CPU、512 MiB 記憶體、32 個程序或執行緒，`/work` 使用 64 MiB tmpfs，單檔上限 16 MiB。
 - 原始碼最多 100,000 UTF-8 位元組。編譯限 30 秒與 64 KiB 輸出，執行限 120 秒與 4 MiB 輸出，各階段最多 100,000 行。繪圖指令每筆最多 512 位元組。容器以單調時鐘的整秒區間計算，每個區間最多 200 筆，每次執行最多 12,000 筆及 512 KiB。超長繪圖行會略過，超過頻率或總量會停止執行並回報 `output_limit`。程式輸出可模擬 GPIO 與繪圖指令。
 - 容器共用 Linux 核心。信任邊界包含本機 Docker 引擎、映像、核心與這份專案。建置標籤用於比對版本，無法驗證惡意替換的引擎或映像。請保持環境更新，不要將此服務開放給不受信任的遠端使用者。可參閱 [Docker 執行選項](https://docs.docker.com/engine/containers/run/)、[資源限制](https://docs.docker.com/engine/containers/resource_constraints/)及 [seccomp](https://docs.docker.com/engine/security/seccomp/)。

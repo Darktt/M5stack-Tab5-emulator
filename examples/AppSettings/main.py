@@ -120,7 +120,12 @@ while True:
         payload = text.encode()
         mime = "application/json" if text.startswith("{") else "text/html"
         header = "HTTP/1.0 %d Response\r\nContent-Type: %s; charset=utf-8\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nContent-Length: %d\r\n\r\n" % (code, mime, len(payload))
-        conn.sendall(header.encode() + payload)
+        # Some MicroPython ports only provide write() for full socket writes.
+        data = header.encode() + payload
+        if hasattr(conn, "sendall"):
+            conn.sendall(data)
+        else:
+            conn.write(data)
     except OSError:
         pass
     finally:

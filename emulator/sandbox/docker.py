@@ -16,6 +16,8 @@ import threading
 import time
 from pathlib import Path
 
+from emulator.sandbox.settings import STAGES
+
 ROOT = Path(__file__).resolve().parents[2]
 TAG = "tab5-sandbox:1"
 LABEL = "io.tab5.sandbox.build"
@@ -55,6 +57,9 @@ def context():
         for rel in (
             "emulator/sandbox/Dockerfile",
             "emulator/sandbox/worker.py",
+            "emulator/sandbox/settings.py",
+            "WebServer.h",
+            "Preferences.h",
             "M5Unified.h",
             "M5.py",
             "machine.py",
@@ -215,6 +220,7 @@ class Job:
         writer = threading.Thread(target=sender, daemon=True)
         reader_thread.start()
         phase = "sandbox"
+        settings_stage = 0
         deadline = time.monotonic() + 25
         records = []
         display_count = display_bytes = 0
@@ -263,6 +269,18 @@ class Job:
                     deadline = time.monotonic() + 125
                     next_frame = time.monotonic() + 0.1
                     notify({"type": "started"})
+                elif kind == "settings" and request["action"] == "settings":
+                    if (
+                        phase not in ("compile", "settings")
+                        or settings_stage >= len(STAGES)
+                        or msg.get("stage") != STAGES[settings_stage]
+                    ):
+                        break
+                    if phase == "compile":
+                        phase = "settings"
+                        deadline = time.monotonic() + 45
+                    notify({"type": "settings", "stage": STAGES[settings_stage]})
+                    settings_stage += 1
                 elif kind == "gpio" and phase == "run":
                     pin, value = msg.get("pin"), msg.get("value")
                     if (
@@ -296,6 +314,8 @@ class Job:
                         return {"type": "error", "phase": phase, "reason": "output_limit"}
                     records.append(record)
                 elif kind == "done":
+                    if request["action"] == "settings" and settings_stage != len(STAGES):
+                        break
                     if phase == "compile" and request["action"] == "run":
                         break
                     if proc.wait(timeout=5) == 0:
@@ -308,6 +328,8 @@ class Job:
                         break
                     publish_display()
                     error = {"type": "error", "reason": reason, "phase": phase}
+                    if phase == "settings":
+                        error["stage"] = STAGES[settings_stage - 1]
                     for k in ("line", "column"):
                         if type(msg.get(k)) is int and 0 < msg[k] <= 100000:
                             error[k] = msg[k]

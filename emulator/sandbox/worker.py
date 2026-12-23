@@ -225,7 +225,21 @@ def main():
         run_cmd = ["/usr/bin/micropython", "main.py"]
     if not execute(compile_cmd, "compile", 30):
         return
-    if request["action"] == "run":
+    if request["action"] == "settings":
+        # Isolated Python mode excludes the script directory. Load only the
+        # immutable helper from the image, never Python modules from /work.
+        sys.path.insert(0, "/opt/tab5")
+        from settings import replay
+
+        try:
+            replay(run_cmd, request["language"], lambda stage: emit("settings", stage=stage))
+        except TimeoutError:
+            emit("error", reason="timeout")
+            return
+        except (OSError, ValueError, subprocess.SubprocessError):
+            emit("error", reason="failed")
+            return
+    elif request["action"] == "run":
         emit("started")
         if not execute(run_cmd, "run", 120):
             return

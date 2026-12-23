@@ -68,7 +68,10 @@ print("@b 0")
         with tarfile.open(fileobj=io.BytesIO(context())) as archive:
             self.assertEqual(
                 sorted(archive.getnames()),
-                ["Dockerfile", "M5.py", "M5Unified.h", "machine.py", "worker.py"],
+                [
+                    "Dockerfile", "M5.py", "M5Unified.h", "Preferences.h",
+                    "WebServer.h", "machine.py", "settings.py", "worker.py",
+                ],
             )
             self.assertTrue(all(file.isfile() for file in archive))
 

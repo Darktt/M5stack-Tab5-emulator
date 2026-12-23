@@ -36,3 +36,24 @@ C++ 模擬層只支援部分 WebServer 和 Preferences API。呼叫 `begin()` �
 MicroPython 範例從 `TAB5_WEB_PORT` 取得模擬用連接埠，監聽成功後以 `print("@web")` 通知模擬器。範例採阻塞式 accept，若要同時處理觸控，需改為非阻塞輪詢或非同步伺服器。自訂程式須自行限制監聽位址。
 
 實機需先初始化網路，設定監聽位址、儲存位置與存取授權。MicroPython 範例預設只綁定 127.0.0.1。使用真實憑證前，請另行設計安全傳輸、驗證身分及金鑰保護。尚未在 Tab5 實機驗證。
+
+## Docker 沙箱設定網頁測試
+
+在專案根目錄使用 Linux Docker 和已安裝測試相依套件的 Python 環境。以下為 macOS 或 Linux 指令。
+
+```sh
+python3 -B -m emulator.sandbox.docker
+TAB5_TEST_SANDBOX=1 python3 -B -m unittest discover -s tests -p test_settings_scenario.py -v
+```
+
+測試在容器內執行兩份 AppSettings 範例。Arduino C++ 使用 WebServer 模擬層的請求與回應檔。MicroPython 只透過容器內的 127.0.0.1 通訊，首次啟動用 18080，重啟用 18081。測試只接受上列三條路由，表單限 `mins` 與 `key`，各欄限單行 128 位元組。回應上限為 16 KiB，Arduino 計入狀態與格式欄位，MicroPython 計算 HTTP 本文。測試不開放主機連接埠，也不提供瀏覽器、CLI 或 MCP 代理。
+
+| 階段 | 驗證內容 |
+| --- | --- |
+| initial | 預設 10 分鐘，尚未設定金鑰 |
+| save | 保存 17 分鐘與容器內隨機產生的假金鑰，核對網頁、狀態 API 與實際儲存內容 |
+| invalid | 61 分鐘應回傳 400，原設定不變 |
+| retain | 改為 23 分鐘，金鑰欄留空時保留原值 |
+| restart | 在同一容器內重新啟動應用程序，確認 23 分鐘與原金鑰仍有效 |
+
+每種語言用相同應用 ID 在兩個新容器中各跑一次，另以故意遺失設定的變體確認失敗階段為 `restart`。成功與失敗都檢查容器移除。設定只保存在該案例的 `/work/settings` 暫存檔案系統，不讀寫主機的 `.tab5-apps`。測試只回報階段及結果，請勿使用真實金鑰。
