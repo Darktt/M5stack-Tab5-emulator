@@ -72,7 +72,7 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
             caps = (
                 await client.call_tool("tab5_get_capabilities", {})
             ).structuredContent["capabilities"]
-            self.assertFalse(caps["execute"] or caps["edit"])
+            self.assertFalse(caps["execute"] or caps["edit"] or caps["screenshot"])
             self.assertTrue((await client.call_tool("tab5_run", {})).isError)
             resources = (await client.list_resources()).resources
             self.assertEqual(len(resources), 11)
@@ -209,6 +209,10 @@ while True:
                         if status["gpio"]["outputs"].get("54") == 1:
                             break
                         await asyncio.sleep(0.03)
+                    capture = await client.call_tool(
+                        "tab5_capture_screen", {"run_id": status["status"]["run_id"]}
+                    )
+                    self.assertTrue(capture.isError)
                     self.assertEqual(status["session_id"], session.session_id)
                     self.assertEqual(
                         status["gpio"], {"inputs": {"53": 1}, "outputs": {"54": 1}}

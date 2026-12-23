@@ -1,7 +1,13 @@
 """Security invariants that do not need Docker or an MCP installation."""
 
+import base64
 import io
+import json
+import os
+import subprocess
+import sys
 import tarfile
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -10,6 +16,54 @@ from emulator.sandbox.lab import Lab
 
 
 class SandboxPolicyTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "Worker uses POSIX pipe selectors")
+    def test_worker_filters_and_limits_display_records(self):
+        # Exercise the worker's real subprocess output path, with a stable clock
+        # and only fixed synthetic records. Container preflight is tested separately.
+        runner = """
+import sys
+from types import SimpleNamespace
+from emulator.sandbox import worker
+
+worker.time = SimpleNamespace(monotonic=lambda: 100.0)
+worker.DISPLAY_RECORDS_PER_SECOND = 2
+worker.execute([sys.executable, "-c", sys.argv[1]], "run", 5)
+"""
+        fixture = """
+print("ordinary serial output")
+print("@t 0 0 " + "x" * 512)
+print("@b 65535")
+print("@p 54 1")
+print("@t 10 20 畫面")
+print("@b 0")
+"""
+        with tempfile.TemporaryFile() as output:
+            with subprocess.Popen(
+                [sys.executable, "-B", "-c", runner, fixture],
+                stdin=subprocess.PIPE,
+                stdout=output,
+            ) as worker:
+                # Keep the input pipe open until the sketch has finished.
+                try:
+                    self.assertEqual(worker.wait(timeout=8), 0)
+                finally:
+                    if worker.poll() is None:
+                        worker.kill()
+            output.seek(0)
+            messages = [json.loads(line) for line in output]
+        self.assertEqual(
+            messages,
+            [
+                {"type": "display", "record": base64.b64encode(b"@b 65535").decode()},
+                {"type": "gpio", "pin": 54, "value": 1},
+                {
+                    "type": "display",
+                    "record": base64.b64encode("@t 10 20 畫面".encode()).decode(),
+                },
+                {"type": "error", "phase": "run", "reason": "output_limit"},
+            ],
+        )
+
     def test_build_allowlist(self):
         with tarfile.open(fileobj=io.BytesIO(context())) as archive:
             self.assertEqual(

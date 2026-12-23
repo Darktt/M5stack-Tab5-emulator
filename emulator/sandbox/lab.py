@@ -7,6 +7,7 @@ import time
 
 from emulator.core.events import Events
 from emulator.core.state import DEFAULT_INPUT, HardwareState
+from emulator.hardware.display import FrameBuffer
 from emulator.sandbox.docker import Docker, Job
 
 
@@ -21,6 +22,7 @@ class Lab:
         self.code = ""
         self.language = "cpp"
         self.last = None
+        self._reset_display()
         self.job = None
         self.thread = None
         self.sequence = 0
@@ -33,6 +35,7 @@ class Lab:
     def __exit__(self, *exc):
         with self.lock:
             self.closed = True
+            self._reset_display()
             if self.job:
                 self.job.cancel.set()
         if self.thread:
@@ -49,6 +52,7 @@ class Lab:
                 edit=True,
                 compile=True,
                 execute=True,
+                screenshot=True,
                 sandbox=True,
                 workspace="ai",
                 hardware_input=True,
@@ -64,12 +68,28 @@ class Lab:
                     "cpus": 1,
                 },
             )
+            state["display"].update(
+                run_id=self.display_run, frame_id=self.frame_id
+            )
             state.update(
                 cursor=self.events.sequence,
                 code_revision=self.events.code_revision,
                 last_result=self.last,
             )
             return state
+
+    def capture_screen(self, run_id):
+        with self.lock:
+            if self.closed or run_id != self.display_run:
+                raise ValueError("Not the latest display run")
+            if self.frame_id is None:
+                raise ValueError("No display frame for this run")
+            return self.snapshot()["display"], self.frame.png()
+
+    def _reset_display(self, run_id=None):
+        self.frame = None
+        self.frame_id = None
+        self.display_run = run_id
 
     def get_code(self):
         with self.lock:
@@ -100,6 +120,7 @@ class Lab:
             self.language, self.code = language, code
             self.events.code_revision += 1
             self.last = None
+            self._reset_display()
             self.events.publish("editor.changed", "ai")
             return {"language": language, "code_revision": self.events.code_revision}
 
@@ -111,6 +132,7 @@ class Lab:
             self.sequence += 1
             run = self.sequence
             self.last = None
+            self._reset_display(run if action == "run" else None)
             self.job = Job(self.backend)
             ready = threading.Event()
             request = {
@@ -149,6 +171,21 @@ class Lab:
                         "runtime.started", "runtime", language=self.language
                     )
                     ready.set()
+                elif msg["type"] == "display":
+                    if self.frame is None:
+                        self.frame = FrameBuffer(request["language"])
+                    updated = False
+                    for record in msg["records"]:
+                        updated = self.frame.feed(record) or updated
+                    if updated:
+                        self.frame_id = (self.frame_id or 0) + 1
+                        self.state.revision += 1
+                        self.events.publish(
+                            "display.updated",
+                            "runtime",
+                            run_id=run,
+                            frame_id=self.frame_id,
+                        )
                 else:
                     result = self.state.output(
                         f"@p {msg['pin']} {msg['value']}".encode()

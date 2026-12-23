@@ -14,7 +14,7 @@
 | Windows | 雙擊 [Install-MCP.bat](Install-MCP.bat) | `.venv-mcp\Scripts\python.exe` |
 | Linux | [Install-MCP.sh](Install-MCP.sh)，執行 `sh Install-MCP.sh` | `.venv-mcp/bin/python` |
 
-首次安裝需連網。安裝器會建立或重用 `.venv-mcp`，依 [requirements.txt](adapters/mcp_server/requirements.txt) 安裝 SDK，檢查相依套件，並啟動空白裝置測試 stdio、文件與腳位圖。完成後會顯示 `MCP ready` 和含絕對路徑的 Launch 設定。將 `tab5` 項目合併到用戶端既有設定即可。安裝器不會自動連入個人編輯器或改寫用戶端設定。
+首次安裝需連網。安裝器會建立或重用 `.venv-mcp`，依 [requirements.txt](adapters/mcp_server/requirements.txt) 安裝 SDK 及 AI 截圖用的 Pillow，檢查相依套件，並啟動空白裝置測試 stdio、文件與腳位圖。完成後會顯示 `MCP ready` 和含絕對路徑的 Launch 設定。將 `tab5` 項目合併到用戶端既有設定即可。安裝器不會自動連入個人編輯器或改寫用戶端設定。
 
 - **更新**　停止舊的 MCP 程序後重新執行同一個安裝器。
 - **移除**　先在用戶端移除 Tab5 連線，再移除專案內的 `.venv-mcp`。原本的 Start 啟動器仍可使用。
@@ -76,17 +76,18 @@
 }
 ```
 
-4. 用 `tab5_get_capabilities` 確認 `sandbox` 和 `execute` 都為 `true`。`--ai` 不能搭配 `--attach`。缺少引擎、映像版本不符或啟動檢查失敗時，AI 服務會直接退出。每次編譯和執行也會重新檢查隔離，失敗時不傳入原始碼，不會改用主機執行。
+4. 用 `tab5_get_capabilities` 確認 `sandbox`、`execute` 和 `screenshot` 都為 `true`。`--ai` 不能搭配 `--attach`。缺少引擎、映像版本不符或啟動檢查失敗時，AI 服務會直接退出。每次編譯和執行也會重新檢查隔離，失敗時不傳入原始碼，不會改用主機執行。
 5. 關閉這條 stdio 連線即可結束工作階段。移除 `--ai` 可恢復唯讀 Launch。若要刪除本機映像，在停止所有測試後執行 `docker image rm tab5-sandbox:1`。
 
 ### 用 AI 驗證程式
 
-每條 AI 連線從空白程式開始，一次只能執行一項工作。以下 14 個工具只在此模式提供，另可用下方 7 個共用查詢工具與 11 個資源。
+每條 AI 連線從空白程式開始，一次只能執行一項工作。以下 15 個工具只在此模式提供，另可用下方 7 個共用查詢工具與 11 個資源。
 
 | 工具 | 用法 |
 | --- | --- |
 | `tab5_get_code`、`tab5_set_code` | 讀取測試副本，傳入 `language`（`cpp` 或 `py`）、完整 `code` 與 `base_revision`。首次版本是 0，衝突時重讀後再修改 |
 | `tab5_compile`、`tab5_run` | 皆傳入 `code_revision`。前者只編譯或檢查 MicroPython 語法，後者在新容器重編後啟動，回傳 `run_id` |
+| `tab5_capture_screen` | 傳入 `run_id`，取得該次執行的最新 PNG 及影格資訊 |
 | `tab5_get_errors`、`tab5_stop` | 取回階段、原因與可解析的行列。停止需指定目前的 `run_id`。結束後查 `tab5_get_status.last_result` 取得最後輸出電位 |
 | `tab5_configure_gpio`、`tab5_set_gpio` | `pin` 為 0–54，`mode` 為 `input`、`output` 或 `remove`。只有輸入能指定 `value` 0 或 1，輸出由程式產生 |
 | `tab5_wait_for_gpio` | 傳入 `run_id`、`pin`、`value`、`after` 與選填 `timeout_ms`（預設 2000，最多 10000）。只比對游標之後的輸出變化。現值請查 `tab5_list_gpio` |
@@ -95,11 +96,19 @@
 
 可直接請 AI「用 MicroPython 寫一個持續將 G53 輸入複製到 G54 輸出的程式。將 G53 設為輸入、G54 設為輸出，編譯並執行。先確認 G54 為 LOW，再將 G53 設為 HIGH，使用設定時回傳的 cursor 當作 after 等待 G54 變為 HIGH。回報結果並停止程式。」兩種語言的完整範例見 [整合測試](adapters/mcp_server/tests/test_ai.py)。
 
+### 擷取 AI 測試畫面
+
+1. 呼叫 `tab5_run` 並記下 `run_id`。用 `tab5_get_display_info` 查詢該次執行的 `frame_id`，或以執行前的事件游標透過 `tab5_get_events` 查詢對應的 `display.updated`。首批繪圖完成前，`frame_id` 是 `null`。
+2. 呼叫 `tab5_capture_screen` 並傳入該 `run_id`。回應包含 MCP `image/png` 影像及 `run_id`、`frame_id`、`width`、`height`、`orientation`。影格為 1280 × 720 RGB888，固定橫向，編號從每次執行的 1 開始。
+3. 結束後仍可擷取該次最後一張已發布的影格。接受下一次執行或編譯、替換測試程式，或中斷連線時會捨棄影格。指定舊的執行編號或尚未繪圖的執行會回傳工具錯誤。
+
+影格在 MCP 程序內以繪圖指令重建，只在記憶體保存。每批指令只發一筆 `display.updated`，執行中通常相隔至少 100 毫秒，正常結束或容器回報執行錯誤時會發布最後一批。字形和圓形邊緣可能與 Canvas 不同。可用 [雙語固定測試圖](examples/DisplayTestPattern/) 驗證。
+
 ### 隔離與限制
 
-- 工作階段只在記憶體保留程式和硬體狀態。每次編譯或執行建立一次性容器，不掛載專案、家目錄或 Docker socket。沒有對外網路，只有容器內的 loopback。無法連到個人編輯器、保存應用資料、使用應用設定網站或擷取畫面。
+- 工作階段只在記憶體保留程式、硬體狀態和最新影格。每次編譯或執行建立一次性容器，不掛載專案、家目錄或 Docker socket。沒有對外網路，只有容器內的 loopback。無法連到個人編輯器、保存應用資料或使用應用設定網站。
 - 使用非 root 身分，移除 Linux capabilities，禁止提升權限，檢查 seccomp、唯讀根檔案系統和資源上限。每個容器最多 1 CPU、512 MiB 記憶體、32 個程序或執行緒，`/work` 使用 64 MiB tmpfs，單檔上限 16 MiB。
-- 原始碼最多 100,000 UTF-8 位元組。編譯限 30 秒與 64 KiB 輸出，執行限 120 秒與 4 MiB 輸出，各階段最多 100,000 行。只傳回結構化狀態、錯誤位置及 GPIO，程式輸出可能自行模擬 GPIO 訊號。
+- 原始碼最多 100,000 UTF-8 位元組。編譯限 30 秒與 64 KiB 輸出，執行限 120 秒與 4 MiB 輸出，各階段最多 100,000 行。繪圖指令每筆最多 512 位元組。容器以單調時鐘的整秒區間計算，每個區間最多 200 筆，每次執行最多 12,000 筆及 512 KiB。超長繪圖行會略過，超過頻率或總量會停止執行並回報 `output_limit`。程式輸出可模擬 GPIO 與繪圖指令。
 - 容器共用 Linux 核心。信任邊界包含本機 Docker 引擎、映像、核心與這份專案。建置標籤用於比對版本，無法驗證惡意替換的引擎或映像。請保持環境更新，不要將此服務開放給不受信任的遠端使用者。可參閱 [Docker 執行選項](https://docs.docker.com/engine/containers/run/)、[資源限制](https://docs.docker.com/engine/containers/resource_constraints/)及 [seccomp](https://docs.docker.com/engine/security/seccomp/)。
 
 ## 可查詢的資料
@@ -195,7 +204,7 @@
 
 超過時間或輸出限制會停止程式，可透過事件的 `reason` 辨認 `timeout`、`compile_timeout`、`output_limit` 和 `compiler_output_limit`。Windows 使用共用的時間、輸出和連線上限，沒有上述 POSIX 限制。
 
-**安全邊界**　暫存模式只傳遞必要的系統環境變數並將家目錄及暫存路徑指向工作階段。這些機制無法阻止手動執行的程式存取其他本機檔案或連網，也不限制整個目錄的總容量。唯讀 Launch 和 Attach 都不提供程式碼、草稿、應用設定、日誌、截圖、寫入檔案或執行程式的工具，能力查詢中 `sandbox` 和 `execute` 均為 `false`。
+**安全邊界**　暫存模式只傳遞必要的系統環境變數並將家目錄及暫存路徑指向工作階段。這些機制無法阻止手動執行的程式存取其他本機檔案或連網，也不限制整個目錄的總容量。唯讀 Launch 和 Attach 都不提供程式碼、草稿、應用設定、日誌、截圖、寫入檔案或執行程式的工具，能力查詢中的 `execute` 和 `screenshot` 均為 `false`。
 
 ## 開發檢查點
 
@@ -214,4 +223,5 @@ python3 -B -m unittest discover -s tests -v
 | 2 | 硬體與草稿同步、事件續接、快照復原及版本衝突處理 | 結構化錯誤定位與顯示畫面事件 |
 | 3 | 獨立資料目錄、逐一授權與撤銷、執行限制、斷線清理及禁止自動執行 | 一般模式限手動執行可信任的程式 |
 | 4 | stdio、Launch、Attach、7 個工具、11 個資源、3 個選用安裝器 | Windows 與 Linux 原生環境驗證 |
-| 5 | Linux 容器隔離、14 個測試工具、兩種語言、結構化錯誤與虛擬硬體 | 畫面擷取與視覺驗證 |
+| 5 | Linux 容器隔離、14 個測試工具、兩種語言、結構化錯誤與虛擬硬體 | 觸控前後的畫面驗證 |
+| 6（第 1、2 段） | 無頭影格、固定測試圖、AI 沙箱截圖與畫面事件 | 互動畫面驗證與獨立 CLI |

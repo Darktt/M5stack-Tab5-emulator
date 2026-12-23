@@ -1,5 +1,6 @@
 """Disposable, local Docker runs. No host mounts, arbitrary commands or client paths."""
 
+import base64
 import hashlib
 import io
 import json
@@ -215,8 +216,25 @@ class Job:
         reader_thread.start()
         phase = "sandbox"
         deadline = time.monotonic() + 25
+        records = []
+        display_count = display_bytes = 0
+        # Allow transport bursts that span two worker clock buckets while
+        # independently bounding the sustained render rate on the host.
+        display_tokens = 400.0
+        display_time = time.monotonic()
+        next_frame = 0
+
+        def publish_display():
+            nonlocal next_frame
+            if records:
+                notify({"type": "display", "records": tuple(records)})
+                records.clear()
+                next_frame = time.monotonic() + 0.1
+
         try:
             while not self.cancel.is_set():
+                if time.monotonic() >= next_frame:
+                    publish_display()
                 if time.monotonic() > deadline:
                     return {"type": "error", "phase": phase, "reason": "timeout"}
                 try:
@@ -243,6 +261,7 @@ class Job:
                 ):
                     phase = "run"
                     deadline = time.monotonic() + 125
+                    next_frame = time.monotonic() + 0.1
                     notify({"type": "started"})
                 elif kind == "gpio" and phase == "run":
                     pin, value = msg.get("pin"), msg.get("value")
@@ -254,16 +273,40 @@ class Job:
                     ):
                         break
                     notify({"type": "gpio", "pin": pin, "value": value})
+                elif kind == "display" and phase == "run":
+                    encoded = msg.get("record")
+                    if not isinstance(encoded, str):
+                        break
+                    record = base64.b64decode(encoded, validate=True)
+                    if not 0 < len(record) <= 512 or b"\n" in record or b"\r" in record:
+                        break
+                    display_count += 1
+                    display_bytes += len(record)
+                    now = time.monotonic()
+                    display_tokens = min(
+                        400.0, display_tokens + (now - display_time) * 200
+                    ) - 1
+                    display_time = now
+                    if (
+                        display_tokens < 0
+                        or display_count > 12000
+                        or display_bytes > 512 * 1024
+                    ):
+                        publish_display()
+                        return {"type": "error", "phase": phase, "reason": "output_limit"}
+                    records.append(record)
                 elif kind == "done":
                     if phase == "compile" and request["action"] == "run":
                         break
                     if proc.wait(timeout=5) == 0:
+                        publish_display()
                         return {"type": "done"}
                     break
                 elif kind == "error":
                     reason = msg.get("reason")
                     if reason not in ("failed", "timeout", "output_limit"):
                         break
+                    publish_display()
                     error = {"type": "error", "reason": reason, "phase": phase}
                     for k in ("line", "column"):
                         if type(msg.get(k)) is int and 0 < msg[k] <= 100000:

@@ -1,9 +1,11 @@
 """Write tools only registered for a freshly probed, private Linux sandbox."""
 
+import base64
+import json
 import time
 from typing import Literal
 
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import StrictInt
 
 
@@ -41,6 +43,22 @@ def register_actions(mcp, lab, readonly):
     def tab5_stop(run_id: StrictInt) -> dict[str, object]:
         """Stop this exact job and destroy its container."""
         return lab.stop(run_id)
+
+    @mcp.tool(annotations=readonly)
+    def tab5_capture_screen(run_id: StrictInt) -> CallToolResult:
+        """Capture the latest rendered frame for this exact AI run as an image/png."""
+        metadata, png = lab.capture_screen(run_id)
+        return CallToolResult(
+            structuredContent=metadata,
+            content=[
+                TextContent(type="text", text=json.dumps(metadata)),
+                ImageContent(
+                    type="image",
+                    mimeType="image/png",
+                    data=base64.b64encode(png).decode("ascii"),
+                ),
+            ],
+        )
 
     @mcp.tool(annotations=readonly)
     def tab5_get_errors() -> dict[str, object]:

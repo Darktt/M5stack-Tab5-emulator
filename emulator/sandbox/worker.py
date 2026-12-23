@@ -1,5 +1,6 @@
 """Only runs in the disposable Linux container. stdout carries bounded JSON lines."""
 
+import base64
 import json
 import os
 import re
@@ -10,6 +11,13 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+
+DISPLAY_PREFIXES = (b"@b ", b"@r ", b"@c ", b"@t ")
+DISPLAY_RECORD_BYTES = 512
+DISPLAY_RECORDS_PER_SECOND = 200
+DISPLAY_RUN_RECORDS = 12000
+DISPLAY_RUN_BYTES = 512 * 1024
 
 
 def emit(kind, **data):
@@ -31,7 +39,16 @@ def preflight():
         all(int(status[k], 16) == 0 for k in ("CapEff", "CapPrm", "CapBnd", "CapAmb"))
     )
     require(int(status["NoNewPrivs"]) == 1 and int(status["Seccomp"]) == 2)
-    require({name for _, name in socket.if_nameindex()} == {"lo"})
+    # Some Linux kernels create tunnel interfaces even in an empty namespace.
+    # Require every non-loopback interface to be administratively down (IFF_UP).
+    interfaces = {name for _, name in socket.if_nameindex()}
+    require("lo" in interfaces)
+    require(
+        all(
+            not int((Path("/sys/class/net") / name / "flags").read_text(), 16) & 1
+            for name in interfaces - {"lo"}
+        )
+    )
     for key, maximum in (
         (resource.RLIMIT_FSIZE, 16 * 1024**2),
         (resource.RLIMIT_NOFILE, 128),
@@ -94,6 +111,7 @@ def execute(cmd, phase, seconds):
     inputs = bytearray()
     levels = {}
     lines = 0
+    display_second = display_rate = display_records = display_bytes = 0
     with selectors.DefaultSelector() as sel:
         sel.register(p.stdout, selectors.EVENT_READ)
         sel.register(sys.stdin, selectors.EVENT_READ)
@@ -141,9 +159,31 @@ def execute(cmd, phase, seconds):
                     if len(pending) > 4096:
                         pending = bytearray(b"!")
                     for record in records:
-                        m = re.fullmatch(
-                            rb"@p ([0-9]{1,2}) ([01])", record.rstrip(b"\r")
-                        )
+                        record = record.rstrip(b"\r")
+                        if (
+                            record.startswith(DISPLAY_PREFIXES)
+                            and len(record) <= DISPLAY_RECORD_BYTES
+                            and b"\r" not in record
+                        ):
+                            second = int(time.monotonic())
+                            if second != display_second:
+                                display_second, display_rate = second, 0
+                            display_rate += 1
+                            display_records += 1
+                            display_bytes += len(record)
+                            if (
+                                display_rate > DISPLAY_RECORDS_PER_SECOND
+                                or display_records > DISPLAY_RUN_RECORDS
+                                or display_bytes > DISPLAY_RUN_BYTES
+                            ):
+                                emit("error", phase=phase, reason="output_limit")
+                                return False
+                            emit(
+                                "display",
+                                record=base64.b64encode(record).decode("ascii"),
+                            )
+                            continue
+                        m = re.fullmatch(rb"@p ([0-9]{1,2}) ([01])", record)
                         if m and int(m[1]) < 55:
                             pin, value = int(m[1]), int(m[2])
                             if levels.get(pin) != value:

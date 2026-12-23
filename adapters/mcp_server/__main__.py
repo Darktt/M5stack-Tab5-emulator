@@ -1,6 +1,7 @@
 """Optional stdio adapter. AI operation never attaches to a personal editor."""
 
 import argparse
+import importlib.util
 import json
 import subprocess
 from pathlib import Path
@@ -135,6 +136,9 @@ def main():
     args = parser.parse_args()
     if args.ai:
         from emulator.sandbox.lab import Lab
+
+        if importlib.util.find_spec("PIL") is None:
+            parser.error("AI screenshots require Pillow. Run the optional MCP installer.")
 
         try:
             lab = Lab()
