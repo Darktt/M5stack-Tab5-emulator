@@ -60,12 +60,18 @@ def compare_runs(reports):
     failures = {}
     differences = {}
     samples = {}
+    tolerances = None
     for case in CASES:
         report = reports[case]
         stages[case] = {key: report[key] for key in STAGES}
         if report["comparison"] == "pending":
             failures[case] = (report["stage"], report["reason"])
             continue
+        # Only complete readings have passed compare_hardware's tolerance validation.
+        if tolerances is None:
+            tolerances = report["imu_tolerances"]
+        elif tolerances != report["imu_tolerances"]:
+            raise ValueError("Cannot compare results with different IMU tolerances")
         samples[case] = fields(report["readings"])
         for diff in report.get("differences", ()):
             delta = None
@@ -74,11 +80,21 @@ def compare_runs(reports):
             differences.setdefault(case, {})[diff.field] = {
                 "expected": diff.expected, "actual": diff.actual, "delta": delta,
             }
+            if diff.field.startswith("imu."):
+                differences[case][diff.field]["tolerance"] = diff.tolerance
 
     # Never substitute zeros for unavailable runs, or use a majority as ground truth.
     divergent = {}
+    imu_spans = {}
     for field in sorted(set().union(*samples.values())):
         observed = {case: values.get(field) for case, values in samples.items()}
+        if field.startswith("imu.") and None not in observed.values():
+            # The extreme pair bounds every pairwise absolute difference.
+            span = max(observed.values()) - min(observed.values())
+            tolerance = tolerances[field.split(".")[1]]
+            if span <= tolerance:
+                continue
+            imu_spans[field] = {"span": span, "tolerance": tolerance}
         if len(set(observed.values())) > 1:
             divergent[field] = observed
     success = {"deployment": "verified", "execution": "completed", "comparison": "matched"}
@@ -86,7 +102,7 @@ def compare_runs(reports):
         "scenario": scenarios.pop(),
         "passed": all(row == success for row in stages.values()) and not divergent and not differences,
         "stages": stages, "failures": failures, "differences": differences,
-        "divergent": divergent,
+        "divergent": divergent, "imu_spans": imu_spans,
     }
 
 
@@ -108,7 +124,7 @@ class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
             provider = WifiDiscovery(lambda: [other.endpoint, peer.endpoint], clock=lambda: 0)
         return DeviceSession(provider), peer, other
 
-    def run_cases(self, faults=None, *, scenario=INITIAL):
+    def run_cases(self, faults=None, *, scenario=INITIAL, accel_tol=0, gyro_tol=0):
         reports = {}
         for case, (session, peer, other) in self.links.items():
             fixture = peer.fixture
@@ -127,7 +143,8 @@ class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
                         and fault != "deny_logs")
 
             reports[case] = replay(session, peer, approve_deploy=approve_deploy,
-                                   approve_logs=approve_logs, include_readings=True, scenario=scenario)
+                                   approve_logs=approve_logs, include_readings=True, scenario=scenario,
+                                   accel_tol=accel_tol, gyro_tol=gyro_tol)
             self.assertEqual(session.status()["state"], "disconnected", case)
             self.assertFalse(other.calls, case)
             if fault == "lost_ack":
@@ -135,6 +152,121 @@ class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
                 self.assertEqual(peer.calls[-1], "finish")
                 self.assertEqual(peer.generation, generation)
         return reports
+
+    def offset_runs(self, offsets, **options):
+        """Perturb hardware telemetry after the fixture has produced its serial log."""
+        by_peer = {self.links[case][1]: shifts for case, shifts in offsets.items()}
+        start = ReplayPeer.start
+
+        def start_with_offsets(peer, receipt, pins):
+            run = start(peer, receipt, pins)
+            for sensor, axis, delta in by_peer.get(peer, ()):
+                peer.channels["imu"][sensor]["xyz".index(axis)] += delta
+            return run
+
+        with patch.object(ReplayPeer, "start", start_with_offsets):
+            return compare_runs(self.run_cases(**options))
+
+    def test_imu_signed_boundaries(self):
+        # Binary fractions give an exact boundary for both signs and all six axes.
+        for sensor, limit in (("accel_g", 0.125), ("gyro_dps", 0.5)):
+            for sign in (-1, 1):
+                for factor in (0.5, 1, 1.5):
+                    delta = sign * factor * limit
+                    with self.subTest(sensor=sensor, delta=delta):
+                        offsets = {"py/wifi": [(sensor, axis, delta) for axis in "xyz"]}
+                        result = self.offset_runs(offsets, accel_tol=0.125, gyro_tol=0.5)
+                        self.assertEqual(result["passed"], factor <= 1, result)
+                        if factor <= 1:
+                            self.assertFalse(result["differences"])
+                            self.assertFalse(result["divergent"])
+                            continue
+                        for axis in "xyz":
+                            field = f"imu.{sensor}.{axis}"
+                            diff = result["differences"]["py/wifi"][field]
+                            self.assertEqual((diff["delta"], diff["tolerance"]), (delta, limit))
+                            self.assertEqual(result["imu_spans"][field],
+                                             {"span": abs(delta), "tolerance": limit})
+
+    def test_opposing_offsets_can_fail_only_between_runs(self):
+        for positive, span in ((0.0625, 0.125), (0.125, 0.1875)):
+            result = self.offset_runs({
+                "cpp/usb": [("accel_g", "x", -0.0625)],
+                "py/wifi": [("accel_g", "x", positive)],
+            }, accel_tol=0.125)
+            self.assertTrue(all(row["comparison"] == "matched" for row in result["stages"].values()))
+            self.assertFalse(result["differences"])
+            self.assertEqual(result["passed"], span <= 0.125)
+            if span > 0.125:
+                self.assertEqual(result["imu_spans"], {
+                    "imu.accel_g.x": {"span": span, "tolerance": 0.125},
+                })
+                self.assertEqual(result["divergent"], {"imu.accel_g.x": {
+                    "cpp/usb": 0.6875, "cpp/wifi": 0.75, "py/usb": 0.75, "py/wifi": 0.875,
+                }})
+
+    def test_tolerance_cannot_mask_disconnect(self):
+        result = self.offset_runs({"cpp/usb": [("gyro_dps", "y", 0.5)]},
+                                  faults={"py/wifi": "unplug"}, gyro_tol=0.5)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["failures"], {"py/wifi": ("hardware.imu", "disconnected")})
+        self.assertFalse(result["differences"])
+        self.assertFalse(result["divergent"])
+        self.assertFalse(result["imu_spans"])
+
+    def test_common_gyro_bias_fails_reference_only(self):
+        result = self.offset_runs(dict.fromkeys(CASES, [("gyro_dps", "z", -0.75)]), gyro_tol=0.5)
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["divergent"])
+        self.assertFalse(result["imu_spans"])
+        for case in CASES:
+            self.assertEqual(result["differences"][case], {"imu.gyro_dps.z": {
+                "expected": -30, "actual": -30.75, "delta": -0.75, "tolerance": 0.5,
+            }})
+
+    def test_imu_limits_are_independent_and_default_to_zero(self):
+        offsets = {"cpp/wifi": [("accel_g", "z", 0.0625)], "py/usb": [("gyro_dps", "y", -0.25)]}
+        for options, unexpected in (({}, set(offsets)), ({"accel_tol": 1}, {"py/usb"}),
+                                    ({"gyro_tol": 1}, {"cpp/wifi"})):
+            result = self.offset_runs(offsets, **options)
+            self.assertFalse(result["passed"])
+            self.assertEqual(set(result["differences"]), unexpected)
+            self.assertEqual(len(result["imu_spans"]), len(unexpected))
+
+    def test_mixed_tolerances_rejected(self):
+        reports = self.run_cases(accel_tol=0.125)
+        reports["cpp/usb"] = self.run_cases()["cpp/usb"]
+        with self.assertRaisesRegex(ValueError, "different IMU tolerances"):
+            compare_runs(reports)
+
+    def test_invalid_tolerance_is_not_a_reading_mismatch(self):
+        result = compare_runs(self.run_cases(gyro_tol=-1))
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["failures"], dict.fromkeys(CASES, ("hardware.imu", "invalid_tolerance")))
+        self.assertFalse(result["differences"])
+        self.assertFalse(result["divergent"])
+
+    def test_tolerance_keeps_threshold_gpio_and_touch_exact(self):
+        scenario = Scenario("threshold", 0, accel_x=0.5)
+        result = self.offset_runs({"py/usb": [("accel_g", "x", 0.125)]},
+                                  scenario=scenario, accel_tol=0.125)
+        self.assertTrue(result["passed"], result)
+        peer = self.links["cpp/wifi"][1]
+        original = peer.process
+
+        def wrong_level(request):
+            data = original(request)
+            if request.get("channel") == "gpio":
+                data["outputs"] = {"54": 1}
+            return data
+
+        with patch.object(peer, "process", wrong_level):
+            reports = self.run_cases({"py/usb": "mismatch"}, scenario=scenario, accel_tol=2, gyro_tol=2)
+        result = compare_runs(reports)
+        self.assertFalse(result["passed"])
+        self.assertEqual(set(result["divergent"]), {"gpio.outputs.54", "touch.x"})
+        self.assertEqual(result["differences"]["cpp/wifi"]["gpio.outputs.54"]["delta"], 1)
+        self.assertEqual(result["differences"]["py/usb"]["touch.x"]["delta"], 1)
 
     def test_boundary_sequence_and_restore(self):
         seen = {case: set() for case in CASES}
@@ -311,7 +443,8 @@ class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
             row.update(logs="private", source="private", session="private", payload="private")
         result = compare_runs(reports)
         self.assertNotIn("private", repr(result))
-        self.assertEqual(set(result), {"scenario", "passed", "stages", "failures", "differences", "divergent"})
+        self.assertEqual(set(result), {"scenario", "passed", "stages", "failures", "differences", "divergent",
+                                       "imu_spans"})
 
     def test_incomplete_matrix_rejected(self):
         with self.assertRaises(ValueError):

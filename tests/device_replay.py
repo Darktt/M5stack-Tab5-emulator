@@ -152,7 +152,7 @@ class ReplayPeer(Peer):
 
 
 def replay(session, peer, *, approve_deploy, approve_logs, include_readings=False,
-           scenario=INITIAL):
+           scenario=INITIAL, accel_tol=0, gyro_tol=0):
     """Optionally retain validated telemetry for comparisons, never raw logs or payloads."""
     report = {"deployment": "pending", "execution": "pending", "comparison": "pending"}
     if include_readings:
@@ -210,10 +210,12 @@ def replay(session, peer, *, approve_deploy, approve_logs, include_readings=Fals
         report["execution"] = "completed"
 
         stage = "hardware"
-        result = compare_hardware(session, snapshot, run_id=run)
+        result = compare_hardware(session, snapshot, run_id=run,
+                                  accel_tol=accel_tol, gyro_tol=gyro_tol)
         if result.reading.state_revision is None:
             raise DeviceError("missing_revision")
         if include_readings:
+            report["imu_tolerances"] = {"accel_g": accel_tol, "gyro_dps": gyro_tol}
             reading = result.reading
             report["readings"] = {
                 "gpio": reading.gpio, "imu": reading.imu, "touch": reading.touch,
