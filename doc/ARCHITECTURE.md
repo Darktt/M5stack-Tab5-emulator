@@ -321,6 +321,16 @@ session.disconnect()
 
 在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_wifi_replay.py -v` 可單跑 Wi-Fi。改用 `-p 'test_*_replay.py'` 可同時重跑兩種通道。編譯器與 MicroPython 相容模式沿用前兩段的設定。此處只驗證離線協定和流程，未測試實際 Wi-Fi 配對、路由、延遲、掉包率或韌體。
 
+### 階段 8 第 10 段 · 四種離線重播結果比對
+
+[跨組合測試](../tests/test_replay_matrix.py)沿用[共用重播流程](../tests/device_replay.py)，使用相同的固定輸入，分別執行 Arduino C++ 和 MicroPython 的模擬 USB Serial、Wi-Fi 案例。每組獨立選擇裝置、核對授權與同輪資料，結束後解除選擇。測試刻意讓各組使用不同的執行編號，跨組合時不比較執行編號、連線識別碼、版本號或映像摘要。
+
+- `compare_runs()` 要求 `cpp/usb`、`cpp/wifi`、`py/usb`、`py/wifi` 四組齊全。`stages` 分列部署、執行及硬體比對狀態。四組都通過各自的固定基準，且 GPIO、六軸 IMU 和觸控的有效欄位一致時，`passed` 才為真。本案例使用精確比對。
+- `differences` 按組合列出與基準不同的欄位、預期值、實際值及數值差（實際值減預期值）。`divergent` 列出完成讀取的組合間有哪些欄位不一致。即使四組都偏移同樣的值，仍會由基準檢查識別。
+- `failures` 按組合保留未能完成比對的步驟與原因。最後部署回執遺失時，該組為 `unknown`，不啟動、不重試。未取得完整樣本的組合不參與欄位比對，缺值不補零。摘要排除原始程式碼、日誌及封包。
+
+在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_replay_matrix.py -v`。此檔名不符合原本的 `test_*_replay.py`，只跑該模式會漏掉跨組合測試。需有 C++17 編譯器，否則整組略過。MicroPython 沿用既有相容模式。測試只使用本機固定範例和記憶體端點，未驗證實機時序或感測器誤差。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。

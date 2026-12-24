@@ -132,8 +132,8 @@ class ReplayPeer(Peer):
         return super().process(req)
 
 
-def replay(session, peer, *, approve_deploy, approve_logs):
-    """Only return stage results and diagnostic codes, never payload or raw logs."""
+def replay(session, peer, *, approve_deploy, approve_logs, include_readings=False):
+    """Optionally retain validated telemetry for comparisons, never raw logs or payloads."""
     report = {"deployment": "pending", "execution": "pending", "comparison": "pending"}
     stage = "select"
     monitor = None
@@ -189,6 +189,11 @@ def replay(session, peer, *, approve_deploy, approve_logs):
         result = compare_hardware(session, snapshot, run_id=run)
         if result.reading.state_revision is None:
             raise DeviceError("missing_revision")
+        if include_readings:
+            reading = result.reading
+            report["readings"] = {
+                "gpio": reading.gpio, "imu": reading.imu, "touch": reading.touch,
+            }
         stage = "compare"
         if not result.matched:
             report["comparison"] = "mismatch"
@@ -365,7 +370,7 @@ class MicroPythonCases(ReplayCases):
     fixture = Fixture("py", UPLOAD, "main.py", (EXAMPLE / "main.py").read_bytes())
 
 
-class ArduinoCases(ReplayCases):
+class ArduinoBuild:
     @classmethod
     def setUpClass(cls):
         compiler = shutil.which(os.getenv("CXX", "g++")) or shutil.which("clang++")
@@ -381,6 +386,8 @@ class ArduinoCases(ReplayCases):
         )
         cls.fixture = Fixture("cpp", FLASH, "firmware.bin", exe.read_bytes(), exe)
 
+
+class ArduinoCases(ArduinoBuild, ReplayCases):
     def test_partial_flash_does_not_replace_previous_image(self):
         self.peer.files["firmware.bin"] = b"previous"
         self.peer.fault = "partial_flash"
