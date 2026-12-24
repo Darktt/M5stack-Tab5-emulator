@@ -291,6 +291,18 @@ session.disconnect()
 
 執行 `python3 -B -m unittest discover -s tests -p test_hardware_comparison.py -v` 重跑[離線測試](../tests/test_hardware_comparison.py)。案例使用模擬 USB Serial 與 Wi-Fi，重播 [GPIO 與 IMU 情境](../examples/HardwareScenario/scenario.json) 並測試觸控及故障。測試替身依雙語範例的門檻計算輸出，未執行實機韌體，也未驗證電氣、時序或感測器校準。
 
+### 階段 8 第 7 段 · 模擬 USB Serial 離線整合重播
+
+在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_usb_replay.py -v`。這組[整合測試](../tests/test_usb_replay.py)使用[共用部署測試端點](../tests/deployment_peer.py)與一份[固定 MicroPython 範例](../examples/UsbReplay/main.py)，不列舉主機序列埠，不需要 Docker 或網路。
+
+1. 在兩台模擬裝置中依序號選定目標，檢查讀取能力、上傳權限及身分。確認部署回執、檔案及摘要後，測試端點才建立新 `run_id`。若最後回執遺失，部署狀態為 `unknown`，不自動重送或啟動。
+2. 主機在暫存目錄內執行專案內受信任的固定範例，使用 `source/M5.py` 和 `source/machine.py`。優先使用 `MICROPYTHON` 或 PATH 中的 `micropython`，找不到時採 CPython 相容模式。模擬上傳的內容只供核對，不執行裝置傳回的程式。
+3. G53 為高電位、觸控按在 (640, 360)、X 軸加速度為 0.75 g 時，預期 G54 為高電位。測試把 GPIO 輸出指令和序列文字分流，另行授權監視該輪日誌，讀到結束後再比對三個硬體通道。日誌和輸入樣本來自同一份範例輸出，基準由固定輸入與預期 G54 電位建立。
+4. `compare_hardware(..., run_id=...)` 要求基準快照與三個通道都屬於指定輪次。這組重播也要求三個通道提供一致的 `state_revision`。舊基準、舊日誌、舊讀值或不同版本不得產生成功結果。未指定 `run_id` 的原有比對流程保持相容。
+5. 報告分開記錄部署、執行與比對結果，失敗時保留步驟、原因及必要的欄位差異，不附原始日誌或程式。固定案例最多讀取三頁，不自動重試。結束時關閉監視器並解除選擇。重播包含兩輪正常執行、拒絕授權、執行失敗、換機、斷線及數值不符。
+
+本段只驗證單一離線案例。上傳後由測試端點明確啟動，未實作通用遠端執行命令、實體韌體開機、Arduino 或 Wi-Fi 的整合重播。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。

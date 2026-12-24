@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from math import isclose, isfinite
 
 from . import DeviceError, DeviceInfo, DeviceSession
+from ._protocol import valid_serial
 
 
 CHANNELS = ("gpio", "imu", "touch")
@@ -70,8 +71,10 @@ def _valid(channel, data):
     )
 
 
-def read_hardware(session: DeviceSession) -> Reading:
+def read_hardware(session: DeviceSession, *, run_id=None) -> Reading:
     """Read all three channels or fail without returning a partial result."""
+    if run_id is not None and not valid_serial(run_id):
+        raise HardwareError("select", "invalid_run_id")
     channel = "select"
     selection = session._selection
     try:
@@ -94,6 +97,8 @@ def read_hardware(session: DeviceSession) -> Reading:
                 raise HardwareError(channel, "invalid_response")
             # Peers may include a shared sample revision with each channel.
             data = data.copy()
+            if run_id is not None and data.pop("run_id", None) != run_id:
+                raise HardwareError(channel, "run_changed")
             sample = data.get("state_revision")
             if "state_revision" in data and (type(sample) is not int or sample < 0):
                 raise HardwareError(channel, "invalid_response")
@@ -113,7 +118,9 @@ def read_hardware(session: DeviceSession) -> Reading:
         raise HardwareError(channel, reason) from exc
 
 
-def compare_hardware(session: DeviceSession, snapshot: dict, *, accel_tol=0, gyro_tol=0) -> Comparison:
+def compare_hardware(
+    session: DeviceSession, snapshot: dict, *, run_id=None, accel_tol=0, gyro_tol=0
+) -> Comparison:
     """Absolute per-axis tolerances in g and degrees/second. Exact by default."""
     for tolerance in (accel_tol, gyro_tol):
         if not _number(tolerance) or not 0 <= tolerance <= 4000:
@@ -124,7 +131,11 @@ def compare_hardware(session: DeviceSession, snapshot: dict, *, accel_tol=0, gyr
             raise HardwareError(channel, "invalid_reference")
         expected[channel] = deepcopy(snapshot[channel])
 
-    reading = read_hardware(session)
+    if run_id is not None:
+        status = snapshot.get("status")
+        if not isinstance(status, dict) or status.get("run_id") != run_id:
+            raise HardwareError("reference", "run_changed")
+    reading = read_hardware(session, run_id=run_id)
     differences = []
     for direction in ("inputs", "outputs"):
         left, right = expected["gpio"][direction], reading.gpio[direction]
