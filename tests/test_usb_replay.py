@@ -1,8 +1,9 @@
-"""Replay one trusted MicroPython fixture on a simulated USB Serial connection."""
+"""Replay trusted Arduino C++ and MicroPython fixtures on a simulated USB Serial connection."""
 
 import hashlib
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,27 +17,38 @@ from emulator.devices.comparison import HardwareError, compare_hardware
 from emulator.devices.deployment import DeploymentError, simulate_deployment
 from emulator.devices.serial_monitor import SerialLog, SerialMonitor
 from emulator.devices.usb_serial import SerialDiscovery
-from tests.deployment_peer import Peer, UPLOAD
+from tests.deployment_peer import FLASH, UPLOAD, Peer
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "examples" / "UsbReplay" / "main.py"
-PROGRAM = FIXTURE.read_bytes()
+EXAMPLE = ROOT / "examples" / "UsbReplay"
 PINS = "1 640 360 0.75 -0.5 1 10 20 -30 " + "-1 " * 53 + "1 -1"
 
 
-def fixture_output():
-    # Never run bytes from a deployment request, draft, serial frame or device.
+@dataclass(frozen=True)
+class Fixture:
+    language: str
+    operation: str
+    target: str
+    payload: bytes
+    executable: Path | None = None
+
+
+def fixture_output(fixture):
+    # Execute only the trusted local build or fixed script, never bytes from the peer.
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        for name in ("M5.py", "machine.py"):
-            shutil.copy(ROOT / "source" / name, root)
-        (root / "main.py").write_bytes(PROGRAM)
         (root / "pins").write_text(PINS, encoding="ascii")
-        runtime = shutil.which(os.getenv("MICROPYTHON", "micropython")) or sys.executable
-        command = [runtime, "main.py"]
-        if runtime == sys.executable:
-            command.insert(1, "-B")
+        if fixture.language == "cpp":
+            command = [str(fixture.executable)]
+        else:
+            for name in ("M5.py", "machine.py"):
+                shutil.copy(ROOT / "source" / name, root)
+            (root / "main.py").write_bytes(fixture.payload)
+            runtime = shutil.which(os.getenv("MICROPYTHON", "micropython")) or sys.executable
+            command = [runtime, "main.py"]
+            if runtime == sys.executable:
+                command.insert(1, "-B")
         try:
             result = subprocess.run(command, cwd=root, capture_output=True, timeout=5)
         except subprocess.TimeoutExpired as exc:
@@ -49,24 +61,27 @@ def fixture_output():
 
 
 class ReplayPeer(Peer):
-    def __init__(self):
+    def __init__(self, fixture):
         super().__init__("fixture")
-        self.features = [UPLOAD, "serial_monitor", "gpio", "imu", "touch"]
+        self.fixture = fixture
+        self.features = [fixture.operation, "serial_monitor", "gpio", "imu", "touch"]
         self.generation = 0
         self.log = None
         self.fault = None
 
     def start(self, receipt):
-        if (receipt.device.device_id != self.serial or receipt.operation != UPLOAD
-                or receipt.sha256 != hashlib.sha256(PROGRAM).hexdigest()
-                or self.files.get("main.py") != PROGRAM):
+        fixture = self.fixture
+        if (receipt.device.device_id != self.serial or receipt.operation != fixture.operation
+                or receipt.target != fixture.target
+                or receipt.sha256 != hashlib.sha256(fixture.payload).hexdigest()
+                or self.files.get(fixture.target) != fixture.payload):
             raise DeviceError("fixture_mismatch")
         self.generation += 1
         run = f"run-{self.generation}"
-        log = SerialLog(run, "py")
+        log = SerialLog(run, fixture.language)
         output = None
         sample = None
-        for line in fixture_output():
+        for line in fixture_output(fixture):
             if line.startswith(b"@p 54 "):
                 output = int(line.split()[2])
                 continue
@@ -85,8 +100,13 @@ class ReplayPeer(Peer):
 
     def process(self, req):
         op = req["op"]
+        if op == "chunk" and self.fault == "partial_flash" and req["offset"] > 0:
+            self.port.connected = False
+            raise ConnectionError()
         if op == "serial_status":
             info = self.log.describe()
+            if self.fault == "wrong_language":
+                info["language"] = "py"
             if self.fault == "old_log":
                 info["run_id"] = "run-1"
             return info
@@ -113,7 +133,7 @@ class ReplayPeer(Peer):
         return super().process(req)
 
 
-def replay(session, peer, *, approve_upload, approve_logs):
+def replay(session, peer, *, approve_deploy, approve_logs):
     """Only return stage results and diagnostic codes, never payload or raw logs."""
     report = {"deployment": "pending", "execution": "pending", "comparison": "pending"}
     stage = "select"
@@ -126,14 +146,15 @@ def replay(session, peer, *, approve_upload, approve_logs):
         if not {"gpio", "imu", "touch"} <= session.capabilities():
             raise DeviceError("unsupported")
         stage = "deployment"
-        receipt = simulate_deployment(session, UPLOAD, PROGRAM, approve=approve_upload)
+        fixture = peer.fixture
+        receipt = simulate_deployment(session, fixture.operation, fixture.payload, approve=approve_deploy)
         report["deployment"] = "verified"
         stage = "start"
         run = peer.start(receipt)
         report["run_id"] = run
 
         def authorize(stream):
-            if stream.device != receipt.device or stream.run_id != run or stream.language != "py":
+            if stream.device != receipt.device or stream.run_id != run or stream.language != fixture.language:
                 raise DeviceError("run_changed")
             return approve_logs(stream)
 
@@ -163,7 +184,7 @@ def replay(session, peer, *, approve_upload, approve_logs):
 
         stage = "hardware"
         expected = HardwareState()
-        expected.begin(run, "py", PINS)
+        expected.begin(run, fixture.language, PINS)
         expected.output(b"@p 54 1")
         snapshot = expected.snapshot(True, True)
         result = compare_hardware(session, snapshot, run_id=run)
@@ -191,24 +212,28 @@ def replay(session, peer, *, approve_upload, approve_logs):
     return report
 
 
-class UsbReplayTests(unittest.TestCase):
+class ReplayCases:
     def setUp(self):
-        self.peer = ReplayPeer()
+        self.peer = ReplayPeer(self.fixture)
         self.other = Peer("other")
         self.ports = [self.other.port, self.peer.port]
         self.session = DeviceSession(SerialDiscovery(lambda: self.ports))
         self.approvals = []
 
-    def play(self, upload=True, logs=True):
-        def approve_upload(plan):
+    def play(self, deploy=True, logs=True):
+        def approve_deploy(plan):
+            self.assertEqual(plan.target, self.fixture.target)
+            self.assertEqual(plan.device.device_id, "fixture")
+            self.assertEqual(plan.sha256, hashlib.sha256(self.fixture.payload).hexdigest())
             self.approvals.append(plan.operation)
-            return upload
+            return deploy
 
         def approve_logs(stream):
+            self.assertEqual(stream.language, self.fixture.language)
             self.approvals.append(stream.run_id)
             return logs
 
-        result = replay(self.session, self.peer, approve_upload=approve_upload, approve_logs=approve_logs)
+        result = replay(self.session, self.peer, approve_deploy=approve_deploy, approve_logs=approve_logs)
         self.assertEqual(self.session.status()["state"], "disconnected")
         self.assertFalse(self.other.calls)
         return result
@@ -229,20 +254,22 @@ class UsbReplayTests(unittest.TestCase):
             self.assertEqual(self.peer.calls.count("finish"), n)
             self.assertEqual(self.peer.calls.count("serial_logs"), 2 * n)
             self.assertEqual(self.peer.calls.count("read"), 3 * n)
-        self.assertEqual(self.approvals, [UPLOAD, "run-1", UPLOAD, "run-2"])
+        self.assertEqual(self.approvals, [
+            self.fixture.operation, "run-1", self.fixture.operation, "run-2",
+        ])
 
-    def test_missing_capability_stops_before_upload(self):
+    def test_missing_capability_stops_before_deployment(self):
         self.peer.features.remove("imu")
         self.failure("capabilities", "unsupported")
         self.assertEqual(self.peer.calls, ["identify"])
         self.assertFalse(self.approvals)
 
-    def test_upload_denied(self):
-        self.failure("deployment.authorize", "denied", upload=False)
+    def test_deployment_denied(self):
+        self.failure("deployment.authorize", "denied", deploy=False)
         self.assertNotIn("begin", self.peer.calls)
-        self.assertEqual(self.approvals, [UPLOAD])
+        self.assertEqual(self.approvals, [self.fixture.operation])
 
-    def test_monitor_denied_after_verified_upload(self):
+    def test_monitor_denied_after_verified_deployment(self):
         result = self.failure("monitor", "denied", logs=False)
         self.assertEqual(result["deployment"], "verified")
         self.assertNotIn("serial_logs", self.peer.calls)
@@ -252,12 +279,12 @@ class UsbReplayTests(unittest.TestCase):
         self.peer.fail = "finish", "lost_ack"
         result = self.failure("deployment.verify", "timeout")
         self.assertEqual(result["deployment"], "unknown")
-        self.assertIn("main.py", self.peer.files)
+        self.assertIn(self.fixture.target, self.peer.files)
         self.assertEqual(self.peer.generation, 0)
         self.assertEqual(self.peer.calls.count("finish"), 1)
         self.assertEqual(self.peer.calls[-1], "finish")
 
-    def test_disconnect_during_upload(self):
+    def test_disconnect_during_deployment(self):
         self.peer.fail = "chunk", "disconnect"
         self.failure("deployment.transfer", "disconnected")
         self.assertFalse(self.peer.files)
@@ -273,7 +300,7 @@ class UsbReplayTests(unittest.TestCase):
         self.play()
         self.peer.fault = "old_log"
         self.failure("monitor", "run_changed")
-        self.assertEqual(self.approvals, [UPLOAD, "run-1", UPLOAD])
+        self.assertEqual(self.approvals, [self.fixture.operation, "run-1", self.fixture.operation])
         self.assertEqual(self.peer.calls.count("serial_logs"), 2)
 
     def test_restart_between_pages(self):
@@ -291,7 +318,7 @@ class UsbReplayTests(unittest.TestCase):
     def test_old_reference_is_rejected_before_read(self):
         self.session.select("fixture")
         state = HardwareState()
-        state.begin("previous", "py", PINS)
+        state.begin("previous", self.fixture.language, PINS)
         with self.assertRaises(HardwareError) as caught:
             compare_hardware(self.session, state.snapshot(True, True), run_id="current")
         self.assertEqual((caught.exception.channel, caught.exception.reason),
@@ -315,13 +342,13 @@ class UsbReplayTests(unittest.TestCase):
         self.assertNotIn("differences", result)
 
     def test_replacement_with_same_serial_during_monitor(self):
-        replacement = ReplayPeer()
+        replacement = ReplayPeer(self.fixture)
 
         def swap(stream):
             self.ports[1] = replacement.port
             return True
 
-        report = replay(self.session, self.peer, approve_upload=lambda plan: True, approve_logs=swap)
+        report = replay(self.session, self.peer, approve_deploy=lambda plan: True, approve_logs=swap)
         self.assertEqual((report["stage"], report["reason"]), ("monitor", "disconnected"))
         self.assertNotIn("serial_logs", self.peer.calls)
         self.assertFalse(replacement.calls)
@@ -333,3 +360,58 @@ class UsbReplayTests(unittest.TestCase):
         difference, = result["differences"]
         self.assertEqual((difference.field, difference.expected, difference.actual),
                          ("touch.x", 640, 641))
+
+
+class UsbReplayTests(ReplayCases, unittest.TestCase):
+    fixture = Fixture("py", UPLOAD, "main.py", (EXAMPLE / "main.py").read_bytes())
+
+
+class ArduinoReplayTests(ReplayCases, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        compiler = shutil.which(os.getenv("CXX", "g++")) or shutil.which("clang++")
+        if not compiler:
+            raise unittest.SkipTest("C++17 compiler unavailable")
+        build = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(build.cleanup)
+        exe = Path(build.name) / "UsbReplay.exe"
+        subprocess.run(
+            [compiler, "-x", "c++", "-std=c++17", "-Os", "-DTAB5_USB_REPLAY",
+             "-I", str(ROOT / "source"), str(EXAMPLE / "UsbReplay.ino"), "-o", str(exe)],
+            cwd=build.name, check=True, timeout=60,
+        )
+        cls.fixture = Fixture("cpp", FLASH, "firmware.bin", exe.read_bytes(), exe)
+
+    def test_partial_flash_does_not_replace_previous_image(self):
+        self.peer.files["firmware.bin"] = b"previous"
+        self.peer.fault = "partial_flash"
+        report = self.failure("deployment.transfer", "disconnected")
+        self.assertEqual(report["execution"], "pending")
+        self.assertEqual(self.peer.calls.count("chunk"), 2)
+        self.assertGreater(len(self.peer.buffer), 0)
+        self.assertLess(len(self.peer.buffer), len(self.fixture.payload))
+        self.assertEqual(self.peer.files, {"firmware.bin": b"previous"})
+        self.assertNotIn("finish", self.peer.calls)
+        self.assertEqual(self.peer.generation, 0)
+
+    def test_micropython_log_is_not_authorized_for_arduino(self):
+        self.peer.fault = "wrong_language"
+        self.failure("monitor", "run_changed")
+        self.assertEqual(self.approvals, [FLASH])
+        self.assertNotIn("serial_logs", self.peer.calls)
+        self.assertNotIn("read", self.peer.calls)
+
+    def test_corrupt_image_is_not_started(self):
+        self.peer.fail = "chunk", "corrupt"
+        self.failure("deployment.verify", "verify_failed")
+        self.assertGreater(self.peer.calls.count("chunk"), 1)
+        self.assertFalse(self.peer.files)
+        self.assertEqual(self.peer.generation, 0)
+        self.assertNotIn("serial_status", self.peer.calls)
+
+    def test_upload_capability_cannot_authorize_flash(self):
+        self.peer.features.remove(FLASH)
+        self.peer.features.append(UPLOAD)
+        self.failure("deployment.identify", "unsupported")
+        self.assertFalse(self.approvals)
+        self.assertNotIn("begin", self.peer.calls)

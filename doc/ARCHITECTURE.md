@@ -293,7 +293,7 @@ session.disconnect()
 
 ### 階段 8 第 7 段 · 模擬 USB Serial 離線整合重播
 
-在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_usb_replay.py -v`。這組[整合測試](../tests/test_usb_replay.py)使用[共用部署測試端點](../tests/deployment_peer.py)與一份[固定 MicroPython 範例](../examples/UsbReplay/main.py)，不列舉主機序列埠，不需要 Docker 或網路。
+在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_usb_replay.py -v`。第 7 段的 [MicroPython 案例](../tests/test_usb_replay.py)使用[共用部署測試端點](../tests/deployment_peer.py)與一份[固定 MicroPython 範例](../examples/UsbReplay/main.py)，不列舉主機序列埠，不需要 Docker 或網路。
 
 1. 在兩台模擬裝置中依序號選定目標，檢查讀取能力、上傳權限及身分。確認部署回執、檔案及摘要後，測試端點才建立新 `run_id`。若最後回執遺失，部署狀態為 `unknown`，不自動重送或啟動。
 2. 主機在暫存目錄內執行專案內受信任的固定範例，使用 `source/M5.py` 和 `source/machine.py`。優先使用 `MICROPYTHON` 或 PATH 中的 `micropython`，找不到時採 CPython 相容模式。模擬上傳的內容只供核對，不執行裝置傳回的程式。
@@ -301,7 +301,15 @@ session.disconnect()
 4. `compare_hardware(..., run_id=...)` 要求基準快照與三個通道都屬於指定輪次。這組重播也要求三個通道提供一致的 `state_revision`。舊基準、舊日誌、舊讀值或不同版本不得產生成功結果。未指定 `run_id` 的原有比對流程保持相容。
 5. 報告分開記錄部署、執行與比對結果，失敗時保留步驟、原因及必要的欄位差異，不附原始日誌或程式。固定案例最多讀取三頁，不自動重試。結束時關閉監視器並解除選擇。重播包含兩輪正常執行、拒絕授權、執行失敗、換機、斷線及數值不符。
 
-本段只驗證單一離線案例。上傳後由測試端點明確啟動，未實作通用遠端執行命令、實體韌體開機、Arduino 或 Wi-Fi 的整合重播。
+### 階段 8 第 8 段 · Arduino C++ 與 MicroPython 共用 USB 重播
+
+[Arduino 固定範例](../examples/UsbReplay/UsbReplay.ino)與 [MicroPython 範例](../examples/UsbReplay/main.py)共用輸入、序列輸出格式、硬體基準及 16 項驗收案例。每種語言都在兩台模擬裝置中選定同一指定目標，連續完成兩輪部署，逐輪確認操作、裝置、目標、內容摘要與獨立的日誌讀取授權。
+
+- C++ 測試以 C++17 編譯器、`source/M5Unified.h` 和 `TAB5_USB_REPLAY` 測試用 Serial 轉接器，在暫存目錄編譯一次。使用本機執行檔的位元組模擬 `arduino_flash` 寫入 `firmware.bin`。核對部署回執與模擬儲存內容後，只啟動原本由本機編譯的檔案。這份映像僅供離線測試，不能燒錄至 Tab5。
+- 監視器只接受同裝置、同輪次且語言為 `cpp` 的日誌。測試從輸出分離 G54 電位，核對 G53、六軸 IMU 與單點觸控。每輪結束均關閉監視器並解除選擇。
+- Arduino 另有 4 項驗收，涵蓋僅支援上傳的裝置拒絕燒錄、分段燒錄中斷後保留舊映像、映像損壞時停止啟動，以及拒讀誤標為 MicroPython 的日誌。最後回執遺失仍視為結果未確定，不自動重試。
+
+在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_usb_replay.py -v` 可重跑兩種語言，附加 `-k ArduinoReplayTests` 可單跑 Arduino。缺少 C++17 編譯器時會略過 Arduino 測試。這些案例未開啟實體串列埠，未驗證 ESP32-P4 工具鏈、實機開機或 Wi-Fi 整合重播。
 
 ### 實機預留
 
