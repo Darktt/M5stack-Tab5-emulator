@@ -21,7 +21,26 @@ from tests.deployment_peer import FLASH, UPLOAD, Peer
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "UsbReplay"
-PINS = "1 640 360 0.75 -0.5 1 10 20 -30 " + "-1 " * 53 + "1 -1"
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    expected_g54: int
+    accel_x: float = 0.75
+    g53: int = 1
+    pressed: bool = True
+    x: int = 640
+    y: int = 360
+    gyro: tuple[int, int, int] = (10, 20, -30)
+
+    @property
+    def pins(self):
+        values = (int(self.pressed), self.x, self.y, self.accel_x, -0.5, 1, *self.gyro)
+        return " ".join(map(str, (*values, *([-1] * 53), self.g53, -1)))
+
+
+INITIAL = Scenario("initial", 1)
 
 
 @dataclass(frozen=True)
@@ -33,11 +52,11 @@ class Fixture:
     executable: Path | None = None
 
 
-def fixture_output(fixture):
+def fixture_output(fixture, pins):
     # Execute only the trusted local build or fixed script, never bytes from the peer.
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        (root / "pins").write_text(PINS, encoding="ascii")
+        (root / "pins").write_text(pins, encoding="ascii")
         if fixture.language == "cpp":
             command = [str(fixture.executable)]
         else:
@@ -68,7 +87,7 @@ class ReplayPeer(Peer):
         self.log = None
         self.fault = None
 
-    def start(self, receipt):
+    def start(self, receipt, pins):
         fixture = self.fixture
         if (receipt.device.device_id != self.serial or receipt.operation != fixture.operation
                 or receipt.target != fixture.target
@@ -80,7 +99,7 @@ class ReplayPeer(Peer):
         log = SerialLog(run, fixture.language)
         output = None
         sample = None
-        for line in fixture_output(fixture):
+        for line in fixture_output(fixture, pins):
             if line.startswith(b"@p 54 "):
                 output = int(line.split()[2])
                 continue
@@ -107,7 +126,7 @@ class ReplayPeer(Peer):
             if self.fault == "wrong_language":
                 info["language"] = "py"
             if self.fault == "old_log":
-                info["run_id"] = "run-1"
+                info["run_id"] = f"run-{self.generation - 1}"
             return info
         if op == "serial_logs":
             page = self.log.read(req["run_id"], req["after"])
@@ -121,7 +140,7 @@ class ReplayPeer(Peer):
                 del data["state_revision"]
             if channel == "imu":
                 if self.fault == "old_sample":
-                    data["run_id"] = "run-1"
+                    data["run_id"] = f"run-{self.generation - 1}"
                 if self.fault == "mixed":
                     data["state_revision"] += 1
                 if self.fault == "unplug":
@@ -132,9 +151,12 @@ class ReplayPeer(Peer):
         return super().process(req)
 
 
-def replay(session, peer, *, approve_deploy, approve_logs, include_readings=False):
+def replay(session, peer, *, approve_deploy, approve_logs, include_readings=False,
+           scenario=INITIAL):
     """Optionally retain validated telemetry for comparisons, never raw logs or payloads."""
     report = {"deployment": "pending", "execution": "pending", "comparison": "pending"}
+    if include_readings:
+        report["scenario"] = scenario.name
     stage = "select"
     monitor = None
     try:
@@ -149,7 +171,7 @@ def replay(session, peer, *, approve_deploy, approve_logs, include_readings=Fals
         receipt = simulate_deployment(session, fixture.operation, fixture.payload, approve=approve_deploy)
         report["deployment"] = "verified"
         stage = "start"
-        run = peer.start(receipt)
+        run = peer.start(receipt, scenario.pins)
         report["run_id"] = run
 
         def authorize(stream):
@@ -179,13 +201,15 @@ def replay(session, peer, *, approve_deploy, approve_logs, include_readings=Fals
             raise DeviceError("unexpected_output") from exc
         if not isinstance(sample, dict) or set(sample) != {"input", "imu", "touch"}:
             raise DeviceError("unexpected_output")
+        expected = HardwareState()
+        expected.begin(run, fixture.language, scenario.pins)
+        expected.output(f"@p 54 {scenario.expected_g54}".encode())
+        snapshot = expected.snapshot(True, True)
+        if sample != {"input": scenario.g53, "imu": snapshot["imu"], "touch": snapshot["touch"]}:
+            raise DeviceError("unexpected_sample")
         report["execution"] = "completed"
 
         stage = "hardware"
-        expected = HardwareState()
-        expected.begin(run, fixture.language, PINS)
-        expected.output(b"@p 54 1")
-        snapshot = expected.snapshot(True, True)
         result = compare_hardware(session, snapshot, run_id=run)
         if result.reading.state_revision is None:
             raise DeviceError("missing_revision")
@@ -322,7 +346,7 @@ class ReplayCases:
     def test_old_reference_is_rejected_before_read(self):
         self.session.select("fixture")
         state = HardwareState()
-        state.begin("previous", self.fixture.language, PINS)
+        state.begin("previous", self.fixture.language, INITIAL.pins)
         with self.assertRaises(HardwareError) as caught:
             compare_hardware(self.session, state.snapshot(True, True), run_id="current")
         self.assertEqual((caught.exception.channel, caught.exception.reason),

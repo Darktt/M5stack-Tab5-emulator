@@ -1,16 +1,36 @@
-"""Compare four independent offline runs of the same fixed hardware scenario."""
+"""Compare four independent offline runs of the same hardware scenario."""
 
 import unittest
+from unittest.mock import patch
 
 from emulator.devices import DeviceSession
 from emulator.devices.usb_serial import SerialDiscovery
 from emulator.devices.wifi import WifiDiscovery
 from tests.deployment_peer import Peer
-from tests.device_replay import ArduinoBuild, MicroPythonCases, ReplayPeer, replay
+from tests.device_replay import INITIAL, ArduinoBuild, MicroPythonCases, ReplayPeer, Scenario, replay
 
 
 CASES = ("cpp/usb", "cpp/wifi", "py/usb", "py/wifi")
 STAGES = ("deployment", "execution", "comparison")
+
+
+# Expected outputs are independent of the programs and the simulated peer.
+BOUNDARIES = (
+    INITIAL,
+    Scenario("below", 0, accel_x=0.499),
+    Scenario("threshold", 0, accel_x=0.5),
+    Scenario("above", 1, accel_x=0.501),
+    Scenario("gpio_low", 0, g53=0, accel_x=0.501),
+    Scenario("gpio_high", 1, accel_x=0.501),
+    Scenario("origin", 1, x=0, y=0),
+    Scenario("corner", 1, x=1279, y=719),
+    Scenario("released", 0, pressed=False, x=1279, y=719),
+    Scenario("pressed_again", 1, x=1279, y=719),
+    Scenario("imu_min", 0, accel_x=-2, gyro=(-360, -360, -360)),
+    Scenario("imu_max", 1, accel_x=2, gyro=(360, 360, 360)),
+    Scenario("all_off", 0, g53=0, pressed=False, accel_x=0.5, x=0, y=0),
+    Scenario("restored", 1),
+)
 
 
 def fields(readings):
@@ -33,6 +53,9 @@ def compare_runs(reports):
     """Distinguish incomplete runs, reference mismatches and cross-run differences."""
     if set(reports) != set(CASES):
         raise ValueError("Expected all four replay cases")
+    scenarios = {report["scenario"] for report in reports.values()}
+    if len(scenarios) != 1:
+        raise ValueError("Cannot compare results from different scenarios")
     stages = {}
     failures = {}
     differences = {}
@@ -60,6 +83,7 @@ def compare_runs(reports):
             divergent[field] = observed
     success = {"deployment": "verified", "execution": "completed", "comparison": "matched"}
     return {
+        "scenario": scenarios.pop(),
         "passed": all(row == success for row in stages.values()) and not divergent and not differences,
         "stages": stages, "failures": failures, "differences": differences,
         "divergent": divergent,
@@ -67,44 +91,146 @@ def compare_runs(reports):
 
 
 class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
-    def run_cases(self, faults=None):
+    def setUp(self):
+        # Keep the endpoints across scenarios; replay must still reselect and authorize.
+        self.links = {case: self.make_link(case, index) for index, case in enumerate(CASES)}
+
+    def make_link(self, case, index):
+        language, link = case.split("/")
+        fixture = self.fixture if language == "cpp" else MicroPythonCases.fixture
+        peer = ReplayPeer(fixture)
+        peer.generation = index
+        other = Peer("other")
+        if link == "usb":
+            provider = SerialDiscovery(lambda: [other.port, peer.port])
+        else:
+            other.endpoint.address = ("192.0.2.2", 7000)
+            provider = WifiDiscovery(lambda: [other.endpoint, peer.endpoint], clock=lambda: 0)
+        return DeviceSession(provider), peer, other
+
+    def run_cases(self, faults=None, *, scenario=INITIAL):
         reports = {}
-        for index, case in enumerate(CASES):
-            language, link = case.split("/")
-            fixture = self.fixture if language == "cpp" else MicroPythonCases.fixture
-            peer = ReplayPeer(fixture)
-            # Make the run IDs and sample revisions deliberately different.
-            peer.generation = index
-            other = Peer("other")
-            if link == "usb":
-                provider = SerialDiscovery(lambda: [other.port, peer.port])
-            else:
-                other.endpoint.address = ("192.0.2.2", 7000)
-                provider = WifiDiscovery(lambda: [other.endpoint, peer.endpoint], clock=lambda: 0)
-            session = DeviceSession(provider)
+        for case, (session, peer, other) in self.links.items():
+            fixture = peer.fixture
+            generation = peer.generation
+            calls = len(peer.calls)
             fault = (faults or {}).get(case)
-            if fault == "lost_ack":
-                peer.fail = ("finish", "lost_ack")
-            else:
-                peer.fault = fault
+            peer.fail = ("finish", "lost_ack") if fault == "lost_ack" else None
+            peer.fault = fault
 
             def approve_deploy(plan):
                 return (plan.device.device_id == peer.serial and plan.operation == fixture.operation
                         and plan.target == fixture.target and fault != "deny_deploy")
 
             def approve_logs(stream):
-                return (stream.device.device_id == peer.serial and stream.language == language
+                return (stream.device.device_id == peer.serial and stream.language == fixture.language
                         and fault != "deny_logs")
 
             reports[case] = replay(session, peer, approve_deploy=approve_deploy,
-                                   approve_logs=approve_logs, include_readings=True)
+                                   approve_logs=approve_logs, include_readings=True, scenario=scenario)
             self.assertEqual(session.status()["state"], "disconnected", case)
             self.assertFalse(other.calls, case)
             if fault == "lost_ack":
-                self.assertEqual(peer.calls.count("finish"), 1)
+                self.assertEqual(peer.calls[calls:].count("finish"), 1)
                 self.assertEqual(peer.calls[-1], "finish")
-                self.assertEqual(peer.generation, index)
+                self.assertEqual(peer.generation, generation)
         return reports
+
+    def test_boundary_sequence_and_restore(self):
+        seen = {case: set() for case in CASES}
+        baseline = {}
+        for scenario in BOUNDARIES:
+            with self.subTest(scenario=scenario.name):
+                reports = self.run_cases(scenario=scenario)
+                result = compare_runs(reports)
+                self.assertEqual(result["scenario"], scenario.name)
+                self.assertTrue(result["passed"], result)
+                for case, report in reports.items():
+                    self.assertNotIn(report["run_id"], seen[case], case)
+                    seen[case].add(report["run_id"])
+                    values = fields(report["readings"])
+                    self.assertEqual(values["gpio.inputs.53"], scenario.g53, case)
+                    self.assertEqual(values["gpio.outputs.54"], scenario.expected_g54, case)
+                    self.assertEqual(values["imu.accel_g.x"], scenario.accel_x, case)
+                    self.assertEqual(values["touch.pressed"], scenario.pressed, case)
+                    if not scenario.pressed:
+                        self.assertNotIn("touch.x", values)
+                        self.assertNotIn("touch.y", values)
+                    if scenario.name == "initial":
+                        baseline[case] = values
+                    elif scenario.name == "restored":
+                        self.assertEqual(values, baseline[case], case)
+        for case, (_, peer, _) in self.links.items():
+            self.assertEqual(len(seen[case]), len(BOUNDARIES), case)
+            self.assertEqual(peer.calls.count("serial_logs"), 2 * len(BOUNDARIES), case)
+            self.assertEqual(peer.calls.count("read"), 3 * len(BOUNDARIES), case)
+
+    def test_mixed_scenarios_rejected_even_with_identical_values(self):
+        reports = self.run_cases()
+        restored = self.run_cases(scenario=Scenario("restored", 1))
+        reports["py/wifi"] = restored["py/wifi"]
+        with self.assertRaisesRegex(ValueError, "different scenarios"):
+            compare_runs(reports)
+
+    def test_stale_data_and_denials_do_not_follow_into_recovery(self):
+        self.assertTrue(compare_runs(self.run_cases())["passed"])
+        faults = {"cpp/usb": "old_log", "cpp/wifi": "old_sample",
+                  "py/usb": "deny_deploy", "py/wifi": "deny_logs"}
+        reports = self.run_cases(faults, scenario=Scenario("low", 0, g53=0))
+        result = compare_runs(reports)
+        self.assertEqual(result["failures"], {
+            "cpp/usb": ("monitor", "run_changed"),
+            "cpp/wifi": ("hardware.imu", "run_changed"),
+            "py/usb": ("deployment.authorize", "denied"),
+            "py/wifi": ("monitor", "denied"),
+        })
+        for report in reports.values():
+            self.assertNotIn("readings", report)
+        recovery = self.run_cases(scenario=Scenario("released", 0, pressed=False))
+        self.assertTrue(compare_runs(recovery)["passed"])
+        for report in recovery.values():
+            self.assertEqual(report["readings"]["gpio"]["outputs"]["54"], 0)
+
+    def test_previous_log_content_with_current_run_id(self):
+        self.run_cases()
+        peer = self.links["py/usb"][1]
+        previous = peer.log.read(peer.log.run_id, 0)["lines"]
+        original = peer.process
+
+        def stale_lines(request):
+            data = original(request)
+            if request["op"] == "serial_logs" and not request["after"]:
+                data["lines"] = previous
+            return data
+
+        with patch.object(peer, "process", stale_lines):
+            reports = self.run_cases(scenario=Scenario("threshold", 0, accel_x=0.5))
+        result = compare_runs(reports)
+        self.assertEqual(result["failures"], {"py/usb": ("monitor", "unexpected_sample")})
+        self.assertNotIn("readings", reports["py/usb"])
+        self.assertFalse(result["divergent"])
+
+    def test_wrong_output_localized_to_scenario_and_link(self):
+        self.run_cases()
+        peer = self.links["cpp/wifi"][1]
+        previous = peer.channels["gpio"]["outputs"].copy()
+        original = peer.process
+
+        def stale_output(request):
+            data = original(request)
+            if request.get("channel") == "gpio":
+                data["outputs"] = previous
+            return data
+
+        with patch.object(peer, "process", stale_output):
+            reports = self.run_cases(scenario=Scenario("threshold", 0, accel_x=0.5))
+        result = compare_runs(reports)
+        self.assertEqual(result["scenario"], "threshold")
+        self.assertEqual(result["differences"], {
+            "cpp/wifi": {"gpio.outputs.54": {"expected": 0, "actual": 1, "delta": 1}},
+        })
+        self.assertEqual(reports["cpp/wifi"]["reason"], "mismatch")
+        self.assertFalse(result["passed"])
 
     def test_same_results_despite_distinct_run_ids(self):
         reports = self.run_cases()
@@ -185,7 +311,7 @@ class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
             row.update(logs="private", source="private", session="private", payload="private")
         result = compare_runs(reports)
         self.assertNotIn("private", repr(result))
-        self.assertEqual(set(result), {"passed", "stages", "failures", "differences", "divergent"})
+        self.assertEqual(set(result), {"scenario", "passed", "stages", "failures", "differences", "divergent"})
 
     def test_incomplete_matrix_rejected(self):
         with self.assertRaises(ValueError):
