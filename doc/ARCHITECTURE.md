@@ -275,6 +275,22 @@ session.disconnect()
 
 本段採同步輪詢，不開啟實體串列埠，沒有新增瀏覽器、CLI 或 MCP 日誌入口。一般模擬器與 Docker 的繪圖協定維持原狀。讀取結果包含原始文字，未自動遮蔽敏感資料，請勿在範例中輸出憑證或真實金鑰。
 
+### 階段 8 第 6 段 · 離線硬體狀態比對
+
+[硬體比對模組](../emulator/devices/comparison.py) 使用已選定的 `DeviceSession`。呼叫 `read_hardware(session)` 先確認三個通道都可用，再依序讀取 GPIO、IMU 與觸控。呼叫 `compare_hardware(session, snapshot)` 可用同一情境下的模擬器快照作為預期值，例如 `RuntimeManager.snapshot()` 或 `Lab.snapshot()` 的結果。兩者只讀取資料，不設定實體輸出。
+
+| 項目 | 比對方式 |
+| --- | --- |
+| GPIO | 分別比對 G0–G54 的輸入、輸出及 0／1 電位。缺少或多出的腳位也列為差異，缺值以 `None` 表示 |
+| IMU | 逐軸核對加速度和角速度。預設精確比對，可分別設定絕對容差 `accel_tol`（g）及 `gyro_tol`（度／秒）。讀值沿用核心輸入格式的數值上限，絕對值不超過 2000 |
+| 觸控 | 核對按下狀態，雙方均按下時比對 1280 × 720 畫面內的整數座標。放開時忽略保留的舊座標 |
+
+- 成功讀取後，`reading` 保存裝置資訊與讀值。`matched` 表示是否一致，`differences` 逐項列出欄位、預期值、實際值與容差。比對不符不會中斷連線。
+- 讀取失敗會拋出 `HardwareError`，可查詢 `channel` 和 `reason`。缺少能力、資料格式錯誤、逾時、重新選擇、掉線或換機都不回傳部分比對結果。逾時不自動重試，斷線後須重新選擇。
+- 三個通道可在各自的回應中附上相同的非負整數 `state_revision`。版本不同或只有部分通道提供版本會回報 `state_changed`。全部省略時只能確認讀取來自同一連線，無法保證同一時刻取樣。裝置版本與模擬器版本各自獨立。
+
+執行 `python3 -B -m unittest discover -s tests -p test_hardware_comparison.py -v` 重跑[離線測試](../tests/test_hardware_comparison.py)。案例使用模擬 USB Serial 與 Wi-Fi，重播 [GPIO 與 IMU 情境](../examples/HardwareScenario/scenario.json) 並測試觸控及故障。測試替身依雙語範例的門檻計算輸出，未執行實機韌體，也未驗證電氣、時序或感測器校準。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
