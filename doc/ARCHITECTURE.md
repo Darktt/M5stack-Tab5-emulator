@@ -309,7 +309,17 @@ session.disconnect()
 - 監視器只接受同裝置、同輪次且語言為 `cpp` 的日誌。測試從輸出分離 G54 電位，核對 G53、六軸 IMU 與單點觸控。每輪結束均關閉監視器並解除選擇。
 - Arduino 另有 4 項驗收，涵蓋僅支援上傳的裝置拒絕燒錄、分段燒錄中斷後保留舊映像、映像損壞時停止啟動，以及拒讀誤標為 MicroPython 的日誌。最後回執遺失仍視為結果未確定，不自動重試。
 
-在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_usb_replay.py -v` 可重跑兩種語言，附加 `-k ArduinoReplayTests` 可單跑 Arduino。缺少 C++17 編譯器時會略過 Arduino 測試。這些案例未開啟實體串列埠，未驗證 ESP32-P4 工具鏈、實機開機或 Wi-Fi 整合重播。
+在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_usb_replay.py -v` 可重跑兩種語言，附加 `-k ArduinoReplayTests` 可單跑 Arduino。缺少 C++17 編譯器時會略過 Arduino 測試。這些案例未開啟實體串列埠，未驗證 ESP32-P4 工具鏈或實機開機。
+
+### 階段 8 第 9 段 · 模擬 Wi-Fi 雙語整合重播
+
+[Wi-Fi 測試](../tests/test_wifi_replay.py)與 [USB Serial 測試](../tests/test_usb_replay.py)使用[共用重播流程](../tests/device_replay.py)。兩種通道沿用相同的 [Arduino C++](../examples/UsbReplay/UsbReplay.ino) 和 [MicroPython](../examples/UsbReplay/main.py) 固定範例。Wi-Fi 測試只注入記憶體端點、模擬資料包及手動時鐘，不開啟 socket、不探索主機網路。
+
+- 每輪從兩台不同位址的候選裝置依序號選定目標，確認未選定的裝置沒有收到命令。分別授權部署及讀取日誌，核對部署回執、執行輪次、序列輸出、GPIO、六軸 IMU 與觸控讀值。成功與失敗都解除選擇，不自動切換裝置。
+- Wi-Fi 每種語言另測 9 個案例。公告過期或位址衝突時停止選擇。讀日誌期間可續期，部署中變更位址或最後一筆硬體回應抵達時公告過期則中止。分段回執遺失時停止傳輸，最後回執遺失時回報部署結果未確定，不重送或執行。
+- 來源位址錯誤的日誌封包與舊連線的硬體回應都會被拒絕。重連測試刻意重用相同的序號、位址、執行編號與請求序號，確認僅連線識別碼不同時仍能排除舊回應。這項檢查不提供身分認證或傳輸加密。
+
+在專案根目錄執行 `python3 -B -m unittest discover -s tests -p test_wifi_replay.py -v` 可單跑 Wi-Fi。改用 `-p 'test_*_replay.py'` 可同時重跑兩種通道。編譯器與 MicroPython 相容模式沿用前兩段的設定。此處只驗證離線協定和流程，未測試實際 Wi-Fi 配對、路由、延遲、掉包率或韌體。
 
 ### 實機預留
 
