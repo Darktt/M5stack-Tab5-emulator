@@ -396,6 +396,16 @@ class MicroPythonCases(ReplayCases):
     fixture = Fixture("py", UPLOAD, "main.py", (EXAMPLE / "main.py").read_bytes())
 
 
+def build_arduino(compiler, folder):
+    exe = Path(folder) / "UsbReplay.exe"
+    subprocess.run(
+        [compiler, "-x", "c++", "-std=c++17", "-Os", "-DTAB5_USB_REPLAY",
+         "-I", str(ROOT / "source"), str(EXAMPLE / "UsbReplay.ino"), "-o", str(exe)],
+        cwd=folder, check=True, timeout=60,
+    )
+    return Fixture("cpp", FLASH, "firmware.bin", exe.read_bytes(), exe)
+
+
 class ArduinoBuild:
     @classmethod
     def setUpClass(cls):
@@ -404,13 +414,7 @@ class ArduinoBuild:
             raise unittest.SkipTest("C++17 compiler unavailable")
         build = tempfile.TemporaryDirectory()
         cls.addClassCleanup(build.cleanup)
-        exe = Path(build.name) / "UsbReplay.exe"
-        subprocess.run(
-            [compiler, "-x", "c++", "-std=c++17", "-Os", "-DTAB5_USB_REPLAY",
-             "-I", str(ROOT / "source"), str(EXAMPLE / "UsbReplay.ino"), "-o", str(exe)],
-            cwd=build.name, check=True, timeout=60,
-        )
-        cls.fixture = Fixture("cpp", FLASH, "firmware.bin", exe.read_bytes(), exe)
+        cls.fixture = build_arduino(compiler, build.name)
 
 
 class ArduinoCases(ArduinoBuild, ReplayCases):

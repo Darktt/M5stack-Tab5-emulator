@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模擬裝置確認 · M5Stack Tab5</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f7;color:#162b40;font:16px/1.6 system-ui,sans-serif}
+main{width:min(94%,620px);margin:7vh auto}
+header,.row,nav{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;margin:0 4px 24px;font-size:18px;font-weight:700}
+.badge{font-size:13px;color:#066960;background:#d8f3ec;padding:4px 12px;border-radius:20px}
+article,dialog{border:1px solid #dae4eb;background:white;border-radius:20px;padding:clamp(16px,4vw,32px);box-shadow:0 12px 40px #253e5512}
+h1,h2{font-size:23px;line-height:1.4;margin:0}
+p{margin:8px 0 20px;color:#50677a;font-size:14px}
+label{flex:1;min-width:0;font-size:14px;font-weight:600}
+select,button{font:inherit;padding:10px 14px;border:1px solid #c3d3e0;background:white;color:inherit;border-radius:10px;cursor:pointer}
+select{width:100%;margin-top:6px}
+nav{margin-top:20px;flex-wrap:wrap}
+button{font-size:15px;font-weight:600}
+.primary{background:#1254bc;color:white;border-color:#1254bc}
+button:hover:enabled{box-shadow:0 0 0 3px #3277e32b}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+output{display:block;background:#f1f6fa;border-radius:10px;margin-top:22px;padding:14px;font-size:14px;overflow-wrap:anywhere}
+dialog{width:min(94vw,486px);max-height:94dvh;color:inherit}
+dialog::backdrop{background:#0b203963}
+dialog .row{justify-content:space-between}
+dialog nav{justify-content:flex-end}
+#dismiss{border:none;font-size:24px;padding:0 8px}
+#summary{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f6fa;border-radius:12px;padding:16px;font:15px/1.9 system-ui,sans-serif;user-select:text}
+@media(max-width:440px){article .row{display:grid;grid-template-columns:1fr}main{margin:4vh auto}#summary{font-size:14px;padding:10px}h2{font-size:19px}}
+</style>
+<main>
+<header>M5Stack Tab5 <span class="badge">●　離線模擬</span></header>
+<article>
+<h1>裝置操作測試</h1>
+<p>僅使用固定範例 UsbReplay。每個分頁都有獨立的模擬裝置，不會連接實機。</p>
+<div class="row">
+<label>程式語言<select id="language"><option value="cpp">Arduino C++</option><option value="py">MicroPython</option></select></label>
+<label>模擬通道<select id="link"><option value="usb">USB Serial</option><option value="wifi">Wi-Fi</option></select></label>
+</div>
+<nav><button class="primary" id="deploy">模擬燒錄</button><button id="logs" disabled>讀取序列日誌</button></nav>
+<output id="status" role="status">請先部署固定範例，再確認是否讀取日誌。</output>
+</article>
+</main>
+<dialog aria-labelledby="heading" aria-describedby="summary">
+<div class="row"><h2 id="heading">核對模擬操作</h2><button id="dismiss" aria-label="關閉並取消">×</button></div>
+<pre id="summary"></pre>
+<p id="notice"></p>
+<nav><button id="cancel" autofocus>取消</button><button class="primary" id="confirm">確認</button></nav>
+</dialog>
+<script type="module">
+const byId = id => document.getElementById(id)
+const language = byId('language'), link = byId('link'), deploy = byId('deploy'), logs = byId('logs')
+const dialog = document.querySelector('dialog'), status = byId('status'), confirm = byId('confirm')
+let pending = null, busy = false, ready = false, timer
+const errors = {expired:'提示已逾時，請重新確認。', stale:'提示已失效，請重新確認。',
+  closed:'分頁已失效，請重新載入。', busy:'尚有提示待處理，請稍後重試。',
+  no_run:'請先部署範例。', network:'無法確認操作結果，請檢查本機服務。'}
+async function send(path, data) {
+  const reply = await fetch('/'+path, {method:'POST', keepalive:path==='close',
+    headers:{'Content-Type':'application/json','X-Review-Tab':'__TAB_KEY__'}, body:JSON.stringify(data)})
+  const result = await reply.json()
+  if (!reply.ok) throw new Error(result.error || 'network')
+  return result
+}
+function lock(value) {
+  busy = value
+  language.disabled = link.disabled = deploy.disabled = busy
+  logs.disabled = busy || !ready
+}
+function failed(error) {
+  if (error.message !== 'expired') ready = false
+  status.textContent = errors[error.message] || '操作未完成，請重新核對。'
+  lock(false)
+}
+async function prepare(action) {
+  if (busy) return
+  lock(true)
+  try {
+    const data = await send('prepare',{language:language.value, link:link.value, action})
+    pending = data.id
+    byId('summary').textContent = data.summary
+    byId('notice').textContent = '本次確認僅限此分頁，提示於 '+data.ttl+' 秒後失效。'
+    confirm.disabled = false
+    confirm.textContent = action==='logs' ? '確認讀取' : (language.value==='cpp'?'確認燒錄':'確認上傳')
+    dialog.showModal()
+    timer = setTimeout(()=>resolve(false), data.ttl*1000)
+  } catch(error) { failed(error) }
+}
+async function resolve(accepted) {
+  if (!pending) return
+  const key = pending
+  pending = null
+  clearTimeout(timer)
+  confirm.disabled = true
+  dialog.close()
+  byId('summary').textContent = ''
+  status.textContent = '處理中…'
+  try {
+    const result = await send('resolve',{key,accepted})
+    if (result.status==='deployed') {
+      ready = true
+      status.textContent = '模擬部署完成 · '+result.run+'。可另行確認讀取日誌。'
+    } else if (result.status==='read') {
+      status.textContent = result.run+' · 已讀取 '+result.lines+' 行日誌，頁面不顯示原文。'
+    } else status.textContent = '已取消，未執行操作。'
+    lock(false)
+  } catch(error) { failed(error) }
+}
+language.onchange = link.onchange = () => {
+  ready = false
+  logs.disabled = true
+  deploy.textContent = language.value==='cpp' ? '模擬燒錄' : '模擬上傳'
+  status.textContent = '已變更選擇，請重新部署。'
+}
+deploy.onclick = () => prepare('deploy')
+logs.onclick = () => prepare('logs')
+confirm.onclick = () => resolve(true)
+byId('cancel').onclick = byId('dismiss').onclick = () => resolve(false)
+dialog.oncancel = event => { event.preventDefault(); resolve(false) }
+dialog.onclose = () => { if (!dialog.open && pending) resolve(false) }
+window.addEventListener('pagehide',()=>{pending=null; clearTimeout(timer); send('close',{}).catch(()=>{})})
+window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()})
+</script>
+</html>
