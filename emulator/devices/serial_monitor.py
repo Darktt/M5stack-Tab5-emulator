@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from . import DeviceError, DeviceInfo, DeviceSession
 from ._protocol import valid_serial
+from .confirmation import require_approval
 from .usb_serial import SerialTab5
 from .wifi import WifiTab5
 
@@ -126,8 +127,7 @@ class SerialMonitor:
                 or info.get("language") not in ("cpp", "py")):
             raise DeviceError("invalid_response")
         self._stream = Stream(self._device.info, info["run_id"], info["language"])
-        if not callable(approve) or approve(self._stream) is not True:
-            raise DeviceError("denied")
+        require_approval(session, self._stream, approve)
 
     def close(self):
         self._closed = True

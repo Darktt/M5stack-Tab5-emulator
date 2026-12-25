@@ -350,6 +350,22 @@ session.disconnect()
 
 測試在固定範例產生序列日誌後才加入模擬讀值偏差。序列樣本、GPIO、觸控按下狀態與按下時的座標仍精確核對。G54 的 X 軸判斷維持嚴格大於 0.5 g。邊界測試採可精確表示的二進位分數，測試容差不代表實機精度或校準結果。
 
+### 階段 8 第 13 段 · 模擬操作確認與授權失效
+
+[部署](../emulator/devices/deployment.py)與 [Serial Monitor](../emulator/devices/serial_monitor.py) 的 `approve` 參數可傳入 [ConfirmOnce](../emulator/devices/confirmation.py)。呼叫端先選定裝置，以 `ConfirmOnce(session, expected, decide)` 綁定本次選擇、預期的 `Deployment` 或 `Stream` 及可信任的決策回呼。部署核對裝置、操作、目標、大小與 SHA-256，日誌核對裝置、語言與執行編號。只有實際請求符合預期才呼叫回呼，且只接受明確的 `True`。
+
+| 情況 | 結果 |
+| --- | --- |
+| 拒絕、取消、回傳數字 1 | `denied` |
+| 重用已進入確認步驟的物件，包含上次拒絕或內容不符 | `confirmation_used` |
+| 更換選擇、同序號重連後重新選擇、跨通道使用 | `selection_changed` |
+| 部署與日誌確認互用 | `operation_changed` |
+| 同大小不同內容或待確認的日誌輪次已變更 | `confirmation_changed` |
+
+[四組重播測試](../tests/test_replay_matrix.py)涵蓋 Arduino C++ 與 MicroPython 的模擬 USB Serial、Wi-Fi。確認失敗時允許識別及狀態查詢，但不傳送部署寫入或讀取日誌內容的請求。已開啟的監視器在重連後無法繼續讀取，遇到程式重跑時以舊編號讀取會收到 `run_changed` 並關閉。每個案例最後重新選擇及確認，驗證固定範例部署與兩頁日誌讀取恢復。變更過的測試位元組只在模擬端核對，不執行。
+
+確認物件僅適用同步、單程序的離線流程。仍支援既有逐次決策回呼，單次使用限制只適用於 `ConfirmOnce`。尚無使用者確認視窗、實機身分認證或跨程序授權。執行 `python3 -B -m unittest tests.test_replay_matrix.ConfirmationTests -v` 可單獨驗證。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。

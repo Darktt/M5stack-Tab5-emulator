@@ -1,9 +1,16 @@
 """Compare four independent offline runs of the same hardware scenario."""
 
+import hashlib
 import unittest
+from contextlib import closing, contextmanager
+from dataclasses import replace
+from functools import wraps
 from unittest.mock import patch
 
-from emulator.devices import DeviceSession
+from emulator.devices import DeviceError, DeviceSession
+from emulator.devices.confirmation import ConfirmOnce
+from emulator.devices.deployment import Deployment, DeploymentError, simulate_deployment
+from emulator.devices.serial_monitor import SerialMonitor, Stream
 from emulator.devices.usb_serial import SerialDiscovery
 from emulator.devices.wifi import WifiDiscovery
 from tests.deployment_peer import Peer
@@ -106,7 +113,7 @@ def compare_runs(reports):
     }
 
 
-class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
+class MatrixLinks(ArduinoBuild):
     def setUp(self):
         # Keep the endpoints across scenarios; replay must still reselect and authorize.
         self.links = {case: self.make_link(case, index) for index, case in enumerate(CASES)}
@@ -124,6 +131,8 @@ class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
             provider = WifiDiscovery(lambda: [other.endpoint, peer.endpoint], clock=lambda: 0)
         return DeviceSession(provider), peer, other
 
+
+class ReplayMatrixTests(MatrixLinks, unittest.TestCase):
     def run_cases(self, faults=None, *, scenario=INITIAL, accel_tol=0, gyro_tol=0):
         reports = {}
         for case, (session, peer, other) in self.links.items():
@@ -449,3 +458,179 @@ class ReplayMatrixTests(ArduinoBuild, unittest.TestCase):
     def test_incomplete_matrix_rejected(self):
         with self.assertRaises(ValueError):
             compare_runs({"cpp/usb": {}})
+
+
+def each_link(test):
+    """Every rejected operation must allow a fresh deployment and log confirmation."""
+    @wraps(test)
+    def run(self):
+        for case, (session, peer, other) in self.links.items():
+            with self.subTest(case=case):
+                self.session, self.peer, self.other = session, peer, other
+                self.fixture = peer.fixture
+                self.device = session.select(peer.serial)
+                try:
+                    test(self)
+                    session.select(peer.serial)
+                    stream = self.start_run()
+                    with closing(self.open_logs(self.confirm(stream))) as monitor:
+                        first, last = monitor.read(), monitor.read()
+                        self.assertEqual(first.stream, stream)
+                        self.assertEqual(first.lines[0], "start")
+                        self.assertEqual(last.lines, ("done",))
+                        self.assertTrue(last.eof)
+                    self.assertFalse(other.files)
+                    self.assertFalse(set(other.calls) - {"identify"})
+                finally:
+                    session.disconnect()
+    return run
+
+
+class ConfirmationTests(MatrixLinks, unittest.TestCase):
+    def plan(self, payload):
+        return Deployment(self.device, self.fixture.operation, self.fixture.target,
+                          len(payload), hashlib.sha256(payload).hexdigest())
+
+    def confirm(self, expected, decide=lambda request: True):
+        return ConfirmOnce(self.session, expected, decide)
+
+    def deploy(self, confirmation, payload=None):
+        if payload is None:
+            payload = self.fixture.payload
+        return simulate_deployment(self.session, self.fixture.operation, payload, approve=confirmation)
+
+    def start_run(self):
+        plan = self.plan(self.fixture.payload)
+        receipt = self.deploy(self.confirm(plan))
+        self.assertEqual(receipt, plan)
+        run = self.peer.start(receipt, INITIAL.pins)
+        return Stream(self.device, run, self.fixture.language)
+
+    def open_logs(self, confirmation):
+        return SerialMonitor(self.session, approve=confirmation)
+
+    @contextmanager
+    def blocked(self, reason):
+        before = len(self.peer.calls)
+        files = self.peer.files.copy()
+        with self.assertRaises(DeviceError) as error:
+            yield
+        self.assertEqual(error.exception.reason, reason)
+        if isinstance(error.exception, DeploymentError):
+            self.assertEqual(error.exception.stage, "authorize")
+            self.assertFalse(error.exception.outcome_unknown)
+        self.assertFalse({"begin", "chunk", "finish", "serial_logs"} & set(self.peer.calls[before:]))
+        self.assertEqual(self.peer.files, files)
+
+    @each_link
+    def test_decline_and_cancel_consume_confirmation(self):
+        for decision in (False, None, 1):
+            approval = self.confirm(self.plan(self.fixture.payload), lambda plan: decision)
+            with self.blocked("denied"):
+                self.deploy(approval)
+            with self.blocked("confirmation_used"):
+                self.deploy(approval)
+        stream = self.start_run()
+        logs = self.confirm(stream, lambda request: False)
+        with self.blocked("denied"):
+            self.open_logs(logs)
+        with self.blocked("confirmation_used"):
+            self.open_logs(logs)
+
+    @each_link
+    def test_same_size_new_content_needs_fresh_confirmation(self):
+        payload = self.fixture.payload
+        # Keep the Python edit in a comment. Never execute modified bytes.
+        changed = payload[:3] + bytes([payload[3] ^ 1]) + payload[4:]
+        old = self.confirm(self.plan(payload), lambda plan: self.fail("unexpected prompt"))
+        with self.blocked("confirmation_changed"):
+            self.deploy(old, changed)
+        with self.blocked("confirmation_used"):
+            self.deploy(old)
+        updated = self.plan(changed)
+        self.assertEqual(self.deploy(self.confirm(updated), changed), updated)
+        self.assertEqual(self.peer.files[self.fixture.target], changed)
+
+    @each_link
+    def test_deployment_and_monitor_confirmations_cannot_be_exchanged(self):
+        stream = self.start_run()
+        with self.blocked("operation_changed"):
+            self.deploy(self.confirm(stream))
+        with self.blocked("operation_changed"):
+            self.open_logs(self.confirm(self.plan(self.fixture.payload)))
+
+    @each_link
+    def test_success_cannot_be_reused_even_for_identical_request(self):
+        approval = self.confirm(self.plan(self.fixture.payload))
+        receipt = self.deploy(approval)
+        with self.blocked("confirmation_used"):
+            self.deploy(approval)
+        run = self.peer.start(receipt, INITIAL.pins)
+        logs = self.confirm(Stream(self.device, run, self.fixture.language))
+        self.open_logs(logs).close()
+        with self.blocked("confirmation_used"):
+            self.open_logs(logs)
+
+    @each_link
+    def test_same_plan_on_another_transport_needs_own_confirmation(self):
+        alternate, peer, _ = next(
+            link for link in self.links.values()
+            if link[1].fixture is self.fixture and link[0] is not self.session
+        )
+        try:
+            self.assertEqual(alternate.select(peer.serial), self.device)
+            confirmation = ConfirmOnce(alternate, self.plan(self.fixture.payload),
+                                       lambda request: self.fail("wrong transport"))
+            with self.blocked("selection_changed"):
+                self.deploy(confirmation)
+        finally:
+            alternate.disconnect()
+
+    @each_link
+    def test_switch_target_during_decision(self):
+        def switch(request):
+            self.session.select(self.other.serial)
+            return True
+
+        with self.blocked("selection_changed"):
+            self.deploy(self.confirm(self.plan(self.fixture.payload), switch))
+        self.session.select(self.peer.serial)
+        stream = self.start_run()
+        with self.blocked("selection_changed"):
+            self.open_logs(self.confirm(stream, switch))
+
+    @each_link
+    def test_reconnect_same_serial_invalidates_pending_and_open_access(self):
+        stream = self.start_run()
+        monitor = self.open_logs(self.confirm(stream))
+        logs = self.confirm(stream)
+        deployment = self.confirm(self.plan(self.fixture.payload))
+        self.peer.port.connected = self.peer.endpoint.online = False
+        self.assertEqual(self.session.status()["state"], "disconnected")
+        # Replace the transport handle, preserving the device's serial and run.
+        self.peer.port = replace(self.peer.port, connected=True)
+        self.peer.endpoint = replace(self.peer.endpoint, online=True)
+        self.assertEqual(self.session.select(self.peer.serial), self.device)
+        with self.blocked("selection_changed"):
+            self.deploy(deployment)
+        with self.blocked("selection_changed"):
+            self.open_logs(logs)
+        with self.blocked("selection_changed"):
+            monitor.read()
+        with self.blocked("closed"):
+            monitor.read()
+
+    @each_link
+    def test_new_run_invalidates_pending_and_open_monitor(self):
+        stream = self.start_run()
+        logs = self.confirm(stream)
+        monitor = self.open_logs(self.confirm(stream))
+        self.assertNotEqual(self.start_run().run_id, stream.run_id)
+        with self.blocked("confirmation_changed"):
+            self.open_logs(logs)
+        # The old cursor sends its original run ID. The peer returns no new lines.
+        with self.assertRaises(DeviceError) as error:
+            monitor.read()
+        self.assertEqual(error.exception.reason, "run_changed")
+        with self.blocked("closed"):
+            monitor.read()

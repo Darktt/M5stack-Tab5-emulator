@@ -6,6 +6,7 @@ import secrets
 from dataclasses import dataclass
 
 from . import DeviceError, DeviceInfo, DeviceSession
+from .confirmation import require_approval
 from .usb_serial import SerialTab5
 from .wifi import WifiTab5
 
@@ -83,8 +84,7 @@ def simulate_deployment(session: DeviceSession, operation: str, payload: bytes, 
         stage = "identify"
         identify()
         stage = "authorize"
-        if not callable(approve) or approve(plan) is not True:
-            raise DeviceError("denied")
+        require_approval(session, plan, approve)
         stage = "recheck"
         identify()
 
