@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from . import DeviceError, DeviceInfo, DeviceSession
 from ._protocol import valid_serial
-from .confirmation import require_approval
+from .confirmation import ConfirmOnce, require_approval
 from .usb_serial import SerialTab5
 from .wifi import WifiTab5
 
@@ -122,12 +122,18 @@ class SerialMonitor:
             raise DeviceError("invalid_response")
         if "serial_monitor" not in features:
             raise DeviceError("unsupported")
+        self._stream = self._current_stream()
+        require_approval(session, self._stream, approve)
+        # The program can restart while the user is reviewing the prompt.
+        if isinstance(approve, ConfirmOnce) and self._current_stream() != self._stream:
+            raise DeviceError("run_changed")
+
+    def _current_stream(self):
         info = self._request("serial_status")
         if (not isinstance(info, dict) or not valid_serial(info.get("run_id"))
                 or info.get("language") not in ("cpp", "py")):
             raise DeviceError("invalid_response")
-        self._stream = Stream(self._device.info, info["run_id"], info["language"])
-        require_approval(session, self._stream, approve)
+        return Stream(self._device.info, info["run_id"], info["language"])
 
     def close(self):
         self._closed = True

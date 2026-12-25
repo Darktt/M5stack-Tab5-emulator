@@ -10,7 +10,8 @@ from unittest.mock import patch
 from emulator.devices import DeviceError, DeviceSession
 from emulator.devices.confirmation import ConfirmOnce
 from emulator.devices.deployment import Deployment, DeploymentError, simulate_deployment
-from emulator.devices.serial_monitor import SerialMonitor, Stream
+from emulator.devices.operation_prompt import OperationPrompt, terminal_confirm
+from emulator.devices.serial_monitor import SerialLog, SerialMonitor, Stream
 from emulator.devices.usb_serial import SerialDiscovery
 from emulator.devices.wifi import WifiDiscovery
 from tests.deployment_peer import Peer
@@ -467,6 +468,7 @@ def each_link(test):
         for case, (session, peer, other) in self.links.items():
             with self.subTest(case=case):
                 self.session, self.peer, self.other = session, peer, other
+                self.case = case
                 self.fixture = peer.fixture
                 self.device = session.select(peer.serial)
                 try:
@@ -486,7 +488,7 @@ def each_link(test):
     return run
 
 
-class ConfirmationTests(MatrixLinks, unittest.TestCase):
+class OperationCases(MatrixLinks):
     def plan(self, payload):
         return Deployment(self.device, self.fixture.operation, self.fixture.target,
                           len(payload), hashlib.sha256(payload).hexdigest())
@@ -506,6 +508,14 @@ class ConfirmationTests(MatrixLinks, unittest.TestCase):
         run = self.peer.start(receipt, INITIAL.pins)
         return Stream(self.device, run, self.fixture.language)
 
+    def reconnect(self):
+        # Replace the transport handle, preserving the device's serial and run.
+        self.peer.port.connected = self.peer.endpoint.online = False
+        self.assertEqual(self.session.status()["state"], "disconnected")
+        self.peer.port = replace(self.peer.port, connected=True)
+        self.peer.endpoint = replace(self.peer.endpoint, online=True)
+        self.assertEqual(self.session.select(self.peer.serial), self.device)
+
     def open_logs(self, confirmation):
         return SerialMonitor(self.session, approve=confirmation)
 
@@ -522,6 +532,8 @@ class ConfirmationTests(MatrixLinks, unittest.TestCase):
         self.assertFalse({"begin", "chunk", "finish", "serial_logs"} & set(self.peer.calls[before:]))
         self.assertEqual(self.peer.files, files)
 
+
+class ConfirmationTests(OperationCases, unittest.TestCase):
     @each_link
     def test_decline_and_cancel_consume_confirmation(self):
         for decision in (False, None, 1):
@@ -605,12 +617,7 @@ class ConfirmationTests(MatrixLinks, unittest.TestCase):
         monitor = self.open_logs(self.confirm(stream))
         logs = self.confirm(stream)
         deployment = self.confirm(self.plan(self.fixture.payload))
-        self.peer.port.connected = self.peer.endpoint.online = False
-        self.assertEqual(self.session.status()["state"], "disconnected")
-        # Replace the transport handle, preserving the device's serial and run.
-        self.peer.port = replace(self.peer.port, connected=True)
-        self.peer.endpoint = replace(self.peer.endpoint, online=True)
-        self.assertEqual(self.session.select(self.peer.serial), self.device)
+        self.reconnect()
         with self.blocked("selection_changed"):
             self.deploy(deployment)
         with self.blocked("selection_changed"):
@@ -634,3 +641,137 @@ class ConfirmationTests(MatrixLinks, unittest.TestCase):
         self.assertEqual(error.exception.reason, "run_changed")
         with self.blocked("closed"):
             monitor.read()
+
+
+class PromptTests(OperationCases, unittest.TestCase):
+    def confirm(self, expected, decide=lambda text: True):
+        return OperationPrompt(self.session, expected, decide)
+
+    def header(self):
+        transport = "USB Serial" if self.case.endswith("/usb") else "Wi-Fi"
+        return f"模擬裝置操作確認\n通道　{transport}\n型號　M5Stack Tab5\n序號　fixture\n"
+
+    @each_link
+    def test_review_deployment_excludes_source_and_credentials(self):
+        payload = b'# FAKE_KEY=private-test-value\nprint("secret payload")'
+        plan = self.plan(payload)
+        action = ("燒錄 Arduino C++ 韌體" if self.fixture.language == "cpp"
+                  else "上傳 MicroPython 程式")
+        expected = (self.header() + f"操作　{action}\n目標　{self.fixture.target}\n"
+                    f"大小　{len(payload)} 位元組\nSHA-256　{hashlib.sha256(payload).hexdigest()}")
+        prompt = self.confirm(plan, terminal_confirm)
+        self.assertEqual(prompt.summary, expected)
+        with patch("builtins.input", return_value="確認") as user:
+            self.assertEqual(self.deploy(prompt, payload), plan)
+            user.assert_called_once()
+            self.assertEqual(user.call_args.args[0].splitlines()[:8], expected.splitlines())
+            self.assertNotIn("private-test-value", user.call_args.args[0])
+            with self.blocked("confirmation_used"):
+                self.deploy(prompt, payload)
+        self.assertEqual(self.peer.files[plan.target], payload)
+
+    @each_link
+    def test_review_logs_excludes_log_content_and_packet_metadata(self):
+        stream = self.start_run()
+        self.peer.log = SerialLog(stream.run_id, stream.language)
+        self.peer.log.feed(b"FAKE_KEY=private-log-value\n")
+        self.peer.log.finish()
+        language = "Arduino C++" if stream.language == "cpp" else "MicroPython"
+        expected = self.header() + f"操作　讀取序列日誌\n語言　{language}\n執行編號　{stream.run_id}"
+        shown = []
+
+        def review(text):
+            self.assertNotIn("serial_logs", self.peer.calls)
+            shown.append(text)
+            return True
+
+        prompt = self.confirm(stream, review)
+        self.assertEqual(prompt.summary, expected)
+        with closing(self.open_logs(prompt)) as monitor:
+            self.assertEqual(monitor.read().lines, ("FAKE_KEY=private-log-value",))
+        self.assertEqual(shown, [expected])
+
+    @each_link
+    def test_cancel_close_and_non_boolean_decisions(self):
+        plan = self.plan(self.fixture.payload)
+        stream = self.start_run()
+        for request, perform in ((plan, self.deploy), (stream, self.open_logs)):
+            for response in ("", "取消", "yes", EOFError(), KeyboardInterrupt()):
+                prompt = self.confirm(request, terminal_confirm)
+                with patch("builtins.input", side_effect=[response]) as user:
+                    with self.blocked("denied"):
+                        perform(prompt)
+                    with self.blocked("confirmation_used"):
+                        perform(prompt)
+                    user.assert_called_once()
+            for answer in (1, None, "確認"):
+                with self.blocked("denied"):
+                    perform(self.confirm(request, lambda text: answer))
+
+    @each_link
+    def test_changed_payload_requires_review_of_new_digest(self):
+        payload = self.fixture.payload
+        changed = payload[:3] + bytes([payload[3] ^ 1]) + payload[4:]
+        old = self.confirm(self.plan(payload), lambda text: self.fail("stale prompt"))
+        with self.blocked("confirmation_changed"):
+            self.deploy(old, changed)
+        with self.blocked("confirmation_used"):
+            self.deploy(old)
+        fresh = self.confirm(self.plan(changed))
+        self.assertNotEqual(old.summary, fresh.summary)
+        self.assertEqual(self.deploy(fresh, changed), self.plan(changed))
+
+    @each_link
+    def test_switch_while_prompt_visible(self):
+        def switch(text):
+            self.session.select(self.other.serial)
+            return True
+
+        stream = self.start_run()
+        with self.blocked("selection_changed"):
+            self.open_logs(self.confirm(stream, switch))
+        self.session.select(self.peer.serial)
+        with self.blocked("selection_changed"):
+            self.deploy(self.confirm(self.plan(self.fixture.payload), switch))
+
+    @each_link
+    def test_identical_display_after_reconnect_needs_new_prompt(self):
+        stream = self.start_run()
+        plan = self.plan(self.fixture.payload)
+        old = [self.confirm(request, lambda text: self.fail("stale prompt"))
+               for request in (plan, stream)]
+        self.reconnect()
+        for prompt, request, perform in zip(old, (plan, stream), (self.deploy, self.open_logs)):
+            self.assertEqual(prompt.summary, self.confirm(request).summary)
+            with self.blocked("selection_changed"):
+                perform(prompt)
+
+    @each_link
+    def test_restart_before_and_during_review(self):
+        first = self.start_run()
+        old = self.confirm(first, lambda text: self.fail("stale prompt"))
+        current = self.start_run()
+        with self.blocked("confirmation_changed"):
+            self.open_logs(old)
+
+        def restart(text):
+            self.peer.start(self.plan(self.fixture.payload), INITIAL.pins)
+            return True
+
+        prompt = self.confirm(current, restart)
+        with self.blocked("run_changed"):
+            self.open_logs(prompt)
+        with self.blocked("confirmation_used"):
+            self.open_logs(prompt)
+        fresh = Stream(self.device, self.peer.log.run_id, current.language)
+        with closing(self.open_logs(self.confirm(fresh))) as monitor:
+            self.assertEqual(monitor.read().stream, fresh)
+
+    @each_link
+    def test_reject_untrusted_summary_fields(self):
+        plan = self.plan(self.fixture.payload)
+        stream = self.start_run()
+        for invalid in (replace(plan, target="private/path"), replace(plan, sha256="FAKE_KEY"),
+                        replace(stream, run_id="run-1\n確認"), replace(stream, language="secret")):
+            with self.blocked("invalid_summary"):
+                self.confirm(invalid, lambda text: self.fail("invalid prompt"))

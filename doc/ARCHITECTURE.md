@@ -366,6 +366,24 @@ session.disconnect()
 
 確認物件僅適用同步、單程序的離線流程。仍支援既有逐次決策回呼，單次使用限制只適用於 `ConfirmOnce`。尚無使用者確認視窗、實機身分認證或跨程序授權。執行 `python3 -B -m unittest tests.test_replay_matrix.ConfirmationTests -v` 可單獨驗證。
 
+### 階段 8 第 14 段 · 模擬操作摘要與確認提示
+
+[OperationPrompt](../emulator/devices/operation_prompt.py) 沿用 `ConfirmOnce`，將本次選擇與預期的 `Deployment` 或 `Stream` 綁定。呼叫端可預覽 `prompt.summary`。實際請求通過核對後，才將同一份繁體中文純文字交給 `ask`，只接受明確的 `True`。如需在本機終端機確認，可明確選用以下回呼。
+
+```python
+from emulator.devices.operation_prompt import OperationPrompt, terminal_confirm
+
+# session 已選定模擬裝置，plan 為待核對的 Deployment
+prompt = OperationPrompt(session, plan, terminal_confirm)
+receipt = simulate_deployment(session, plan.operation, payload, approve=prompt)
+# 取得本輪 Stream 後，另建日誌提示
+monitor = SerialMonitor(session, approve=OperationPrompt(session, stream, terminal_confirm))
+```
+
+- 提示標明模擬通道、型號及序號。燒錄或上傳另列操作、目標檔名、位元組數與 SHA-256。日誌提示列出讀取操作、語言及執行編號。僅組合指定欄位，不顯示程式原文、日誌內容、封包或連線識別碼。無效欄位回報 `invalid_summary`。
+- 終端機輸入「確認」才繼續。空白、其他文字、EOF 或 Ctrl+C 均拒絕操作。已進入確認的提示不能重用。換機、重連、改檔或重跑後需重新建立提示。使用單次確認時，Serial Monitor 在核准後再次查詢輪次與語言，若核對期間程式重跑，回報 `run_changed` 並停止，不讀取日誌內容。
+- 執行 `python3 -B -m unittest tests.test_replay_matrix.PromptTests -v` 重跑[四組離線測試](../tests/test_replay_matrix.py)。測試以假金鑰及模擬輸入驗證提示，並逐案確認能重新部署和讀取兩頁日誌。終端機回呼僅供本機同步呼叫，不會自動啟用，也未新增瀏覽器、MCP 或實機入口。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
