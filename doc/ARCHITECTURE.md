@@ -490,6 +490,27 @@ python3 -B -m tests.test_browser_faults
 
 本機可用 `python3 -B -m unittest tests.test_browser_fault_ci -v` 單獨核對判定邏輯，無須 Docker。實際重播依第 19 段執行。原有 228 項已包含六項重播和四組恢復，新增七項判定測試另計。遠端工作結果須以 GitHub Actions 的實際執行紀錄為準。
 
+### 階段 8 第 21 段 · Linux Chromium 啟動重試與恢復
+
+[啟動重試重播測試](../tests/test_browser_retry.py)須從專案根目錄明確執行。先用 `docker info` 確認本機 Linux 引擎可用。若 Docker Desktop 未啟動，先暫停並提醒使用者，等使用者確認開啟後再繼續。首次使用時依第 17 段建置 `tab5-browser-e2e:1`。這七項測試獨立於既有六項故障重播，未加入 CI。
+
+```sh
+python3 -B -m tests.test_browser_retry
+```
+
+前六項使用 Arduino C++ 與模擬 USB Serial。每項只修改獨立暫存副本，記錄 Playwright 啟動呼叫、頁面步驟與模擬部署次數。[原有啟動流程](../tests/device_review_e2e.mjs)在 Linux 指定 Chromium 路徑時，若程序提前退出，會等 500 毫秒再試一次。測試核對重試順序與次數，不以實際耗時判定。
+
+| 案例 | 啟動次數 | 通過條件 |
+| --- | --- | --- |
+| 首次退出後恢復 | 2 | 容器內的啟動腳本第一次以 `42` 退出，第二次執行真正的 Chromium。九個頁面步驟依序各執行一次，只有情境預期的五次模擬部署，結束碼為 `0` |
+| 連續兩次退出 | 2 | 只重試一次，最終回報 `browser exited during launch`，未進入頁面 |
+| 缺少執行檔、無執行權限（各一項） | 各 1 | 分別回報 `missing browser executable` 與 `browser launch permission denied`，未進入頁面 |
+| 頁面載入失敗 | 1 | 連到容器回環位址的受限連接埠，在 `load` 停止 |
+| 摘要不符 | 1 | 將預期大小增加 1 位元組，在窄螢幕摘要步驟回報 `summary mismatch` |
+| 移除注入後恢復 | 四組各跑一次 | 使用原始檔案，Arduino C++、MicroPython 分別搭配模擬 USB Serial、Wi-Fi，四個方法各成功一次，須有 `Browser matrix passed (4/4)` 且無注入標記 |
+
+五項預期失敗的案例都要求容器結束碼為 `1`、沒有模擬部署，並核對最終錯誤分類。每項按完整名稱檢查執行中及已停止的容器，注入案例另確認暫存目錄已移除。失敗診斷只顯示固定標籤與計數。七項全數通過且無略過才會印出 `Chromium retry replay passed (7/7), clean recovery passed (4/4)`。四組恢復不重複計入原有 237 項。受控退出可驗證重試行為，原始遠端啟動失敗的原因仍未確定。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
