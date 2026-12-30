@@ -395,6 +395,25 @@ monitor = SerialMonitor(session, approve=OperationPrompt(session, stream, termin
 
 執行 `python3 -B -m unittest tests.test_browser_replay -v` 重跑[本機 HTTP 測試](../tests/test_browser_replay.py)，需要允許回環監聽。四種組合各驗證摘要、拒絕、並行重送、跨頁隔離、到期、重選或改檔、換輪及關閉後恢復。另在瀏覽器驗證 320 像素寬度下的摘要換行、焦點、Esc、關閉、連按確認及兩個分頁的狀態。HTTP 測試不會啟動瀏覽器。
 
+### 階段 8 第 16 段 · 瀏覽器端對端自動化測試
+
+[Python 測試入口](../tests/test_device_review_e2e.py)沿用第 15 段的固定範例與回環服務。每組使用一個新的瀏覽器工作階段，讓 [Playwright 測試程式](../tests/device_review_e2e.mjs)操作兩個一般分頁與一個短時效分頁。測試結束後關閉分頁、瀏覽器與兩個服務，清理本輪 C++ 編譯目錄。測試不會連接實機或使用個人瀏覽器設定檔。
+
+從專案根目錄執行。需要 Node.js、npm、Python、C++17 編譯器與回環監聽權限。以下示例將選用套件和瀏覽器安裝在使用者快取目錄，首次安裝需要網路。保留環境變數後可離線重跑最後一行。
+
+```sh
+E2E_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/tab5-e2e"
+export NODE_PATH="$E2E_HOME/node_modules"
+export PLAYWRIGHT_BROWSERS_PATH="$E2E_HOME/browsers"
+npm install --prefix "$E2E_HOME" --ignore-scripts --no-audit --no-fund playwright@1.66.1
+node "$NODE_PATH/playwright/cli.js" install chromium --only-shell
+TAB5_TEST_BROWSER=chromium python3 -B -m unittest tests.test_device_review_e2e -v
+```
+
+- **測試範圍**　Arduino C++ 和 MicroPython 各用模擬 USB Serial 與 Wi-Fi 執行一次，共 4 項。逐組核對 320 × 640 視窗中的完整摘要、檔案長度及獨立計算的 SHA-256，驗證預設取消焦點、Esc、取消按鈕、關閉、Tab 與 Enter，並獨立確認讀取 3 行日誌。
+- **狀態隔離**　同一工作階段的兩個分頁都部署至 `run-1`。A 取消時 B 的提示須保持開啟，A 連按確認後只前進到 `run-2`，B 仍讀取 `run-1`。提示開啟時重載須回到未部署狀態。另一服務將 60 秒時效縮短為 4 秒，等待實際逾時提示後，重新確認可讀取同輪日誌。伺服器拒絕跨頁回覆及並行重送的細節仍由第 15 段 HTTP 測試覆蓋。
+- **結果判讀**　未指定 `TAB5_TEST_BROWSER` 時略過選用測試。缺少 Node.js、Playwright 套件或編譯器時查看略過原因。已指定引擎但無法啟動時回報失敗，與操作驗證失敗分開定位。可另選 `firefox` 或 `webkit`，需先安裝對應引擎。每個引擎的 4 項結果與既有 208 項離線回歸分列。失敗訊息限測試步驟及固定原因，不輸出原始頁面、分頁識別、提示編號或日誌內容。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
