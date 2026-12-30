@@ -414,6 +414,27 @@ TAB5_TEST_BROWSER=chromium python3 -B -m unittest tests.test_device_review_e2e -
 - **狀態隔離**　同一工作階段的兩個分頁都部署至 `run-1`。A 取消時 B 的提示須保持開啟，A 連按確認後只前進到 `run-2`，B 仍讀取 `run-1`。提示開啟時重載須回到未部署狀態。另一服務將 60 秒時效縮短為 4 秒，等待實際逾時提示後，重新確認可讀取同輪日誌。伺服器拒絕跨頁回覆及並行重送的細節仍由第 15 段 HTTP 測試覆蓋。
 - **結果判讀**　未指定 `TAB5_TEST_BROWSER` 時略過選用測試。缺少 Node.js、Playwright 套件或編譯器時查看略過原因。已指定引擎但無法啟動時回報失敗，與操作驗證失敗分開定位。可另選 `firefox` 或 `webkit`，需先安裝對應引擎。每個引擎的 4 項結果與既有 208 項離線回歸分列。失敗訊息限測試步驟及固定原因，不輸出原始頁面、分頁識別、提示編號或日誌內容。
 
+### 階段 8 第 17 段 · Docker 內的獨立 Playwright 驗證
+
+在限制 Mach 通訊埠註冊的 macOS 執行環境，Chromium 可能在載入測試頁之前就退出。若看到 `macOS Mach port denied`，可使用本機 Linux Docker 引擎執行同一套測試。這條路徑不變更 macOS 權限，也不需要開啟主機瀏覽器或手動啟動測試頁。
+
+從專案根目錄執行以下指令。首次建置需要網路，之後可離線重跑。若有調整瀏覽器或套件的相依版本，重新加上 `--build`。
+
+```sh
+# 建置獨立映像，先驗證 Arduino C++ 與模擬 USB Serial
+python3 -B tests/run_browser_e2e.py --build --smoke --verbose
+
+# 重跑完整四組，包含上述單組
+python3 -B tests/run_browser_e2e.py --verbose
+```
+
+- [執行入口](../tests/run_browser_e2e.py)只接受本機 Docker 通訊端。建置時只傳送[相依套件定義](../tests/browser-e2e.Dockerfile)，使用獨立映像 `tab5-browser-e2e:1`，不替換 `tab5-sandbox:1`。測試時經標準輸入傳送列明的原始碼、固定範例及測試檔案。只改原始碼時不用重建映像。
+- 容器使用非 root 帳號、唯讀根檔案系統及暫存工作目錄，無對外網路、主機目錄掛載或實體裝置映射。瀏覽器與兩個 HTTP 服務在同一容器內透過回環通訊。測試結束或中斷時清除該次容器，保留相依映像供重跑。只用於受信任的固定測試。
+- [Python 入口](../tests/test_device_review_e2e.py)沿用前段四個 unittest 案例。容器使用原生 MicroPython、主機模擬用 C++ 編譯產物和 [Node.js Playwright](../tests/device_review_e2e.mjs)。`TAB5_CHROMIUM_PATH` 在映像內指定 Linux 套件提供的 Chromium。未設定時仍採 Playwright 原有選擇。不同引擎及套件版本的結果應分列。
+- `--verbose` 列出語言、通道及操作步驟。啟動失敗、載入失敗和操作斷言失敗分開定位，不顯示頁面原文、日誌或識別憑證。容器入口遇到失敗、零項或略過時回傳非零狀態。未指定引擎的一般 unittest 探索仍會略過選用測試。四組必須各自完成且沒有略過，另列於原有 208 項之外。
+
+本次在 Docker Desktop 的 Linux ARM64 環境，以 Alpine 3.22.8、Python 3.12.16、原生 MicroPython 1.24.1、Node.js 22.24.0、Playwright 1.66.1 和 Chromium 142.0.7444.59 執行。Arduino C++ 與 MicroPython 經模擬 USB Serial、Wi-Fi 四組皆通過，無略過。此結果限上述 Linux 環境，macOS 執行沙箱的 Mach 通訊埠限制仍在。Alpine 套件可能隨重建更新，請以測試輸出的引擎版本為準。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。

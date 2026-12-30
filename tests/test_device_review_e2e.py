@@ -66,3 +66,9 @@ class DeviceReviewE2E(ArduinoBuild, unittest.TestCase):
 
     def test_py_wifi(self):
         self.run_flow("py", "wifi")
+
+
+if __name__ == "__main__":
+    # The standalone container must never report a skipped browser run as success.
+    result = unittest.main(verbosity=2, exit=False).result
+    raise SystemExit(0 if result.testsRun and result.wasSuccessful() and not result.skipped else 1)

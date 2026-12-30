@@ -7,6 +7,11 @@ const options = JSON.parse(readFileSync(0, 'utf8'))
 const { engine, language, link } = options
 let step = 'launch'
 
+function markStep(name) {
+  step = name
+  if (process.env.TAB5_E2E_VERBOSE === '1') console.log(language, link, step)
+}
+
 // Only these fixed assertion labels are safe to print on failure.
 class ReviewFailure extends Error {}
 
@@ -114,10 +119,15 @@ async function reviewFlow(a, b, short, reload, config, mark) {
 }
 
 async function main() {
-  const browser = await ({ chromium, firefox, webkit })[engine].launch({headless:true, timeout:20000})
+  const launch = { headless: true, timeout: 20000 }
+  // The Linux test image provides its own native Chromium (including on ARM64).
+  if (engine === 'chromium' && process.env.TAB5_CHROMIUM_PATH) {
+    launch.executablePath = process.env.TAB5_CHROMIUM_PATH
+  }
+  const browser = await ({ chromium, firefox, webkit })[engine].launch(launch)
   try {
     console.log(engine, browser.version(), language, link)
-    step = 'load'
+    markStep('load')
     const context = await browser.newContext({viewport:{width:320, height:640}})
     try {
       context.setDefaultTimeout(8000)
@@ -127,7 +137,7 @@ async function main() {
       await a.goto(options.url)
       await b.goto(options.url)
       await short.goto(options.shortUrl)
-      await reviewFlow(a, b, short, () => a.reload(), options, name => { step = name })
+      await reviewFlow(a, b, short, () => a.reload(), options, markStep)
     } finally {
       await context.close()
     }
@@ -142,6 +152,8 @@ main().catch(error => {
   if (error instanceof ReviewFailure) reason = error.message
   else if (step === 'launch' && error.message.includes("Executable doesn't exist")) {
     reason = 'missing browser executable'
+  } else if (step === 'launch' && /MachPortRendezvousServer.*Permission denied/i.test(error.message)) {
+    reason = 'macOS Mach port denied. Use python3 -B tests/run_browser_e2e.py --build with local Docker'
   } else if (step === 'launch' && /denied|not permitted/i.test(error.message)) {
     reason = 'browser launch permission denied'
   }
