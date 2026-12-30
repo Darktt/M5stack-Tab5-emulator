@@ -435,6 +435,28 @@ python3 -B tests/run_browser_e2e.py --verbose
 
 本次在 Docker Desktop 的 Linux ARM64 環境，以 Alpine 3.22.8、Python 3.12.16、原生 MicroPython 1.24.1、Node.js 22.24.0、Playwright 1.66.1 和 Chromium 142.0.7444.59 執行。Arduino C++ 與 MicroPython 經模擬 USB Serial、Wi-Fi 四組皆通過，無略過。此結果限上述 Linux 環境，macOS 執行沙箱的 Mach 通訊埠限制仍在。Alpine 套件可能隨重建更新，請以測試輸出的引擎版本為準。
 
+### 階段 8 第 18 段 · CI 的四組瀏覽器驗收
+
+[相容性工作流程](../.github/workflows/compatibility.yml)在推送或手動觸發時，另以 `browser-e2e` 工作在 Ubuntu 執行。先跑[判定與清理測試](../tests/test_browser_ci.py)，再以第 17 段的獨立映像執行四組 Chromium 驗收。一般安裝器與 MCP 不需要安裝瀏覽器。主機的 208 項離線回歸與 Docker 的 4 項端對端測試分開計數，CI 判定測試另列。
+
+| 必須執行的方法 | 語言 | 模擬通道 |
+| --- | --- | --- |
+| `test_cpp_usb` | Arduino C++ | USB Serial |
+| `test_cpp_wifi` | Arduino C++ | Wi-Fi |
+| `test_py_usb` | MicroPython | USB Serial |
+| `test_py_wifi` | MicroPython | Wi-Fi |
+
+[容器內的測試入口](../tests/test_device_review_e2e.py)先核對方法清單，再逐項檢查 Playwright 成功完成的語言與通道。每個方法必須剛好完成指定流程一次。漏跑、多出方法、重複執行、通道錯配、略過、啟動失敗或操作斷言失敗都會使工作失敗。`--smoke` 僅供單組試跑，CI 執行完整四組。檢查日誌時可依容器架構、版本、語言、通道與操作步驟定位問題。
+
+[執行程式](../tests/run_browser_e2e.py)在正常結束、失敗或用戶端逾時後清理本次容器，按完整名稱核對是否仍存在。逾時回傳 124，查詢失敗或有殘留也會失敗。CI 另用 `always()` 檢查執行中及已停止的測試容器，不批次刪除其他容器。
+
+從專案根目錄重現 CI 的兩個測試步驟。若 Docker Desktop 未啟動，先暫停並通知使用者，待使用者確認開啟後再以 `docker info` 確認 Linux 引擎可用。
+
+```sh
+python3 -B -m unittest tests.test_browser_ci -v
+python3 -B tests/run_browser_e2e.py --build --verbose
+```
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
@@ -470,7 +492,7 @@ MCP 預設停用。目前 [Workspace](../emulator/core/workspace.py) 管理個�
 
 MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安裝於 `.venv-mcp/`。一般安裝器不建立該環境。[MCP.md](MCP.md) 記錄客戶端設定、連線、權限、工具、疑難排解及移除方式。
 
-[GitHub Actions](../.github/workflows/compatibility.yml) 分開執行獨立模式與選用 MCP 測試。每個平台以自己的安裝入口建立環境，再驗證 stdio、資源內容、文件範例與權限。
+[GitHub Actions](../.github/workflows/compatibility.yml) 分開執行獨立模式、選用 MCP、AI 沙箱與 Playwright 瀏覽器測試。每個平台以自己的安裝入口建立環境，再驗證 stdio、資源內容、文件範例與權限。
 
 | 測試工作 | 驗收重點 |
 | --- | --- |
@@ -478,6 +500,7 @@ MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安�
 | MCP | stdio 連線、協定版本、能力查詢、工具參數、授權拒絕、撤銷及斷線清理 |
 | 多工作階段 | 兩個工作階段同時執行，輸入、日誌、埠號、草稿和同名應用設定互不影響 |
 | Headless | 無瀏覽器時可編譯、執行、注入輸入、等待事件並取得對應畫面 |
+| Playwright / `browser-e2e` | 在隔離容器驗證雙語、雙通道四組操作確認流程，檢查失敗狀態與容器清理 |
 | 手動驗證 | 原生檔案對話框、實機接線、韌體部署及無法由 CI 重現的操作 |
 
 沿用 macOS、Windows、Ubuntu 的 CPython 測試以及 macOS 的 MicroPython 測試。測試報告須分別標示執行環境，不能將相容模式結果計為原生 MicroPython 通過。

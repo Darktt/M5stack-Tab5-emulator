@@ -1,10 +1,12 @@
 """Opt-in browser tests. Run TAB5_TEST_BROWSER=chromium python3 -B -m unittest tests.test_device_review_e2e -v."""
 
+import argparse
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -15,6 +17,12 @@ from tests.device_replay import ArduinoBuild, MicroPythonCases
 
 ENGINE = os.environ.get("TAB5_TEST_BROWSER")
 DRIVER = Path(__file__).with_name("device_review_e2e.mjs")
+EXPECTED = {
+    "test_cpp_usb": ("cpp", "usb"),
+    "test_cpp_wifi": ("cpp", "wifi"),
+    "test_py_usb": ("py", "usb"),
+    "test_py_wifi": ("py", "wifi"),
+}
 
 
 @unittest.skipUnless(ENGINE, "Set TAB5_TEST_BROWSER to run optional Playwright tests")
@@ -45,6 +53,9 @@ class DeviceReviewE2E(ArduinoBuild, unittest.TestCase):
         cls.addClassCleanup(server.shutdown)
         return "http://" + server.host + "/"
 
+    def setUp(self):
+        self.completed = []
+
     def run_flow(self, language, link):
         payload = self.fixtures[language].payload
         # Pass only public expectations. Never export raw files, tabs or request data.
@@ -54,6 +65,7 @@ class DeviceReviewE2E(ArduinoBuild, unittest.TestCase):
         result = subprocess.run([self.node, str(DRIVER)], input=json.dumps(options),
                                 text=True, timeout=150)
         self.assertEqual(result.returncode, 0, f"{ENGINE} {language}/{link} browser flow failed")
+        self.completed.append((language, link))
 
     def test_cpp_usb(self):
         self.run_flow("cpp", "usb")
@@ -68,7 +80,29 @@ class DeviceReviewE2E(ArduinoBuild, unittest.TestCase):
         self.run_flow("py", "wifi")
 
 
+def run_matrix(smoke=False, *, stream=None):
+    """Require each expected method and its actual successful browser flow exactly once."""
+    stream = stream or sys.stderr
+    expected = {"test_cpp_usb": EXPECTED["test_cpp_usb"]} if smoke else EXPECTED
+    names = list(expected) if smoke else unittest.defaultTestLoader.getTestCaseNames(DeviceReviewE2E)
+    if sorted(names) != sorted(expected):
+        print("Browser suite mismatch. Expected", sorted(expected), "found", names, file=stream)
+        return 1
+
+    cases = {name: DeviceReviewE2E(name) for name in names}
+    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(unittest.TestSuite(cases.values()))
+    if not result.wasSuccessful() or result.skipped or result.testsRun != len(expected):
+        print("Browser run failed or incomplete", file=stream)
+        return 1
+    for name, case in cases.items():
+        if case.completed != [expected[name]]:
+            print("Browser flow missing, duplicated or incorrect for", name, file=stream)
+            return 1
+    print("Browser smoke passed" if smoke else "Browser matrix passed (4/4)", file=stream)
+    return 0
+
+
 if __name__ == "__main__":
-    # The standalone container must never report a skipped browser run as success.
-    result = unittest.main(verbosity=2, exit=False).result
-    raise SystemExit(0 if result.testsRun and result.wasSuccessful() and not result.skipped else 1)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--smoke", action="store_true")
+    raise SystemExit(run_matrix(parser.parse_args().smoke))

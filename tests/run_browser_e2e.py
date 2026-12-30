@@ -6,13 +6,13 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import tarfile
 import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "tab5-browser-e2e:1"
-SUITE = "DeviceReviewE2E"
 # No checkout mount, credentials, drafts, application data or Git metadata.
 FILES = (
     "tests/test_device_review_e2e.py", "tests/device_review_e2e.mjs",
@@ -47,6 +47,25 @@ def build():
                        input=(ROOT / "tests/browser-e2e.Dockerfile").read_bytes())
 
 
+def run_container(command, name, timeout):
+    archive = sources()
+    try:
+        status = subprocess.run(command, input=archive, timeout=timeout).returncode
+    except subprocess.TimeoutExpired:
+        print("Browser container timed out", file=sys.stderr)
+        status = 124
+    finally:
+        # --rm normally removes it first. Check the exact name even after client timeout.
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=15)
+        remaining = subprocess.run(
+            ["docker", "ps", "-aq", "--filter", f"name=^/{name}$"],
+            capture_output=True, timeout=15, check=True,
+        )
+        if remaining.stdout.strip():
+            raise RuntimeError("Browser test container cleanup failed")
+    return status
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", action="store_true", help="Build dependencies before testing")
@@ -70,15 +89,14 @@ def main():
         "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=512m,mode=1777",
         "-e", "TAB5_E2E_VERBOSE=" + ("1" if args.verbose else "0"),
         IMAGE, "sh", "-ec",
-        'tar -xf -; micropython -c "import sys; print(sys.version)"; '
-        'exec python3 -B -m tests.test_device_review_e2e "$1"', "review",
-        SUITE + (".test_cpp_usb" if args.smoke else ""),
+        'tar -xf -; uname -m; python3 --version; node --version; '
+        'node -p "require(\'playwright/package.json\').version"; '
+        'micropython -c "import sys; print(sys.version)"; '
+        'exec python3 -B -m tests.test_device_review_e2e "$@"', "review",
     ]
-    try:
-        return subprocess.run(command, input=sources(), timeout=210 if args.smoke else 700).returncode
-    finally:
-        # Also handle interrupted clients that leave the container running.
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=15)
+    if args.smoke:
+        command.append("--smoke")
+    return run_container(command, name, 210 if args.smoke else 700)
 
 
 if __name__ == "__main__":
