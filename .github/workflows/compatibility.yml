@@ -1,5 +1,12 @@
 name: Tab5 compatibility
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      browser_faults:
+        description: Run the six Docker Playwright fault and recovery tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -131,3 +138,37 @@ jobs:
         run: |
           ids=$(docker ps -aq --filter 'name=^/tab5-review-[a-f0-9]+$')
           test -z "$ids"
+
+  browser-faults:
+    name: Playwright / Linux Docker / fault replay and recovery
+    if: github.event_name == 'workflow_dispatch' && inputs.browser_faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Verify fault suite failure handling
+        run: python -B -m unittest tests.test_browser_fault_ci -v
+      - name: Build the isolated browser image
+        run: |
+          python -B - <<'PYTHON'
+          from tests import run_browser_e2e as browser
+          browser.require_local_docker()
+          browser.build()
+          PYTHON
+      - name: Replay all six faults and recovery checks
+        timeout-minutes: 20
+        run: python -B -m tests.test_browser_faults
+      - name: Check for running or stopped browser test containers
+        if: always()
+        shell: bash
+        run: |
+          ids=$(docker ps -aq --filter 'name=^/tab5-review-[a-f0-9]+$')
+          if [[ -n "$ids" ]]; then
+            echo "Browser test container cleanup failed" >&2
+            exit 1
+          fi

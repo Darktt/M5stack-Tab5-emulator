@@ -479,6 +479,17 @@ python3 -B -m tests.test_browser_faults
 
 第 2–4 項使用 Arduino C++ 與模擬 USB Serial 單組試跑。每次只查驗及清理自己的容器，故障檢查不印出完整頁面或程序輸出。恢復驗收涵蓋雙語與雙通道，內層四組計入原有 222 項基準一次。外層六項重播結果另列。
 
+### 階段 8 第 20 段 · 可手動啟用的 CI 故障重播
+
+[Tab5 compatibility 工作流程](../.github/workflows/compatibility.yml)新增獨立的 `browser-faults` 工作。在手動執行工作流程時勾選 `browser_faults` 才會啟用，預設關閉。推送時不跑故障重播。既有工作仍照常執行，包括正常四組驗收的 `browser-e2e`。兩個工作分別建置映像，不共用容器或執行結果。
+
+1. **判定測試。** 在 Ubuntu 以 Python 3.13 執行[七項單元測試](../tests/test_browser_fault_ci.py)，模擬漏跑、替換案例、略過、非預期錯誤、清理失敗和恢復結果不完整等情境。即使最後四組恢復成功，先前的失敗仍會使整次重播失敗。
+2. **映像與重播。** 沿用[本機 Docker 檢查與建置程序](../tests/run_browser_e2e.py)建立 `tab5-browser-e2e:1`，再用 `python -B -m tests.test_browser_faults` 明確執行前段六項。工作時限 30 分鐘，重播步驟時限 20 分鐘。首次建置需連網，測試容器只使用內部回環通訊。
+3. **驗收。** [重播入口](../tests/test_browser_faults.py)核對六個方法及順序，要求全部成功且沒有略過。最後的恢復流程須回傳成功，四個語言與通道方法各出現一次，並有完整的成功訊息。日誌可核對 `Browser recovery passed (4/4)` 和 `Browser fault replay passed (6/6)`。診斷不附上完整的瀏覽器輸出。
+4. **清理。** 測試只清理自身建立的容器。工作最後的 `always()` 步驟另以 `docker ps -aq` 檢查執行中及已停止的 `tab5-review-` 測試容器。查詢失敗或有殘留均使工作失敗，不批次刪除其他容器。
+
+本機可用 `python3 -B -m unittest tests.test_browser_fault_ci -v` 單獨核對判定邏輯，無須 Docker。實際重播依第 19 段執行。原有 228 項已包含六項重播和四組恢復，新增七項判定測試另計。遠端工作結果須以 GitHub Actions 的實際執行紀錄為準。
+
 ### 實機預留
 
 虛擬裝置與實機共用最小操作介面，透過 `capabilities` 回報差異。實體感測器可能只能讀取；需要韌體配合的截圖、事件或輸入注入，在實機未提供時回報不支援。部署、燒錄、重置及實體 GPIO 輸出均需獨立授權。模擬測試通過不代表電氣接線或實機時序已驗證。
@@ -523,6 +534,7 @@ MCP 的 Python 套件獨立列在 `adapters/mcp_server/requirements.txt`，安�
 | 多工作階段 | 兩個工作階段同時執行，輸入、日誌、埠號、草稿和同名應用設定互不影響 |
 | Headless | 無瀏覽器時可編譯、執行、注入輸入、等待事件並取得對應畫面 |
 | Playwright / `browser-e2e` | 在隔離容器驗證雙語、雙通道四組操作確認流程，檢查失敗狀態與容器清理 |
+| Playwright / `browser-faults` | 手動勾選後獨立執行故障重播、四組恢復與容器殘留檢查 |
 | 手動驗證 | 原生檔案對話框、實機接線、韌體部署及無法由 CI 重現的操作 |
 
 沿用 macOS、Windows、Ubuntu 的 CPython 測試以及 macOS 的 MicroPython 測試。測試報告須分別標示執行環境，不能將相容模式結果計為原生 MicroPython 通過。
