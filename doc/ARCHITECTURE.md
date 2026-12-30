@@ -492,7 +492,7 @@ python3 -B -m tests.test_browser_faults
 
 ### 階段 8 第 21 段 · Linux Chromium 啟動重試與恢復
 
-[啟動重試重播測試](../tests/test_browser_retry.py)須從專案根目錄明確執行。先用 `docker info` 確認本機 Linux 引擎可用。若 Docker Desktop 未啟動，先暫停並提醒使用者，等使用者確認開啟後再繼續。首次使用時依第 17 段建置 `tab5-browser-e2e:1`。這七項測試獨立於既有六項故障重播，未加入 CI。
+[啟動重試重播測試](../tests/test_browser_retry.py)須從專案根目錄明確執行。先用 `docker info` 確認本機 Linux 引擎可用。若 Docker Desktop 未啟動，先暫停並提醒使用者，等使用者確認開啟後再繼續。首次使用時依第 17 段建置 `tab5-browser-e2e:1`。這七項測試獨立於既有六項故障重播，第 22 段另提供手動 CI 入口。
 
 ```sh
 python3 -B -m tests.test_browser_retry
@@ -510,6 +510,23 @@ python3 -B -m tests.test_browser_retry
 | 移除注入後恢復 | 四組各跑一次 | 使用原始檔案，Arduino C++、MicroPython 分別搭配模擬 USB Serial、Wi-Fi，四個方法各成功一次，須有 `Browser matrix passed (4/4)` 且無注入標記 |
 
 五項預期失敗的案例都要求容器結束碼為 `1`、沒有模擬部署，並核對最終錯誤分類。每項按完整名稱檢查執行中及已停止的容器，注入案例另確認暫存目錄已移除。失敗診斷只顯示固定標籤與計數。七項全數通過且無略過才會印出 `Chromium retry replay passed (7/7), clean recovery passed (4/4)`。四組恢復不重複計入原有 237 項。受控退出可驗證重試行為，原始遠端啟動失敗的原因仍未確定。
+
+### 階段 8 第 22 段 · 手動執行 Chromium 啟動重播 CI
+
+在 [Tab5 compatibility](../.github/workflows/compatibility.yml) 手動選擇含第 22 段變更的分支，勾選 `browser_retry` 即可執行獨立的 `browser-retry` 工作。兩個選項預設關閉，互不依賴。正常的 `browser-e2e` 仍執行四種組合。
+
+| 觸發方式 | `browser-faults`（六項） | `browser-retry`（七項） |
+| --- | --- | --- |
+| 推送或手動執行時都未勾選 | 略過 | 略過 |
+| 只勾選 `browser_faults` | 執行 | 略過 |
+| 只勾選 `browser_retry` | 略過 | 執行 |
+| 同時勾選 | 執行 | 執行 |
+
+1. **判定測試**　Ubuntu 工作使用 Python 3.13，先執行[九項離線判定測試](../tests/test_browser_retry_ci.py)。以模擬容器輸出驗證案例順序與完整性、略過、錯誤分類、重試次數、重複部署、清理失敗與恢復不完整。前段失敗即使最後四組成功也會使工作失敗。
+2. **容器重播**　獨立建置 `tab5-browser-e2e:1`，再執行第 21 段的[完整七項重播](../tests/test_browser_retry.py)。工作時限 45 分鐘，重播步驟時限 35 分鐘。七項依序通過且四組恢復完整時，入口以 `0` 結束並印出 `Chromium retry replay passed (7/7), clean recovery passed (4/4)`。任何漏跑、略過、預期失敗標記或未通過的案例都不會印出此訊息。
+3. **清理**　每次重播按完整名稱清理自己的容器。最後以 `always()` 執行 `docker ps -aq`，包含已停止的測試容器。查詢失敗或仍有符合命名規則的容器都使工作失敗，不批次刪除其他容器。
+
+本機可用 `python3 -B -m unittest tests.test_browser_retry_ci -v` 單獨驗證判定邏輯，無須啟動 Docker。實際重播依第 21 段執行。原有 244 項已包含七項啟動重播和四組端對端驗收，新增九項判定測試另計。遠端結果須以對應提交的 GitHub Actions 執行紀錄為準。
 
 ### 實機預留
 

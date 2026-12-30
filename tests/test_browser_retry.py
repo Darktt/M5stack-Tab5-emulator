@@ -136,13 +136,24 @@ class BrowserRetry(unittest.TestCase):
         self.assertFalse("probe:" in output, "fault probe leaked into recovery")
         methods = re.findall(r"^(test_\w+) ", output, re.MULTILINE)
         self.assertTrue(sorted(methods) == ["test_cpp_usb", "test_cpp_wifi", "test_py_usb", "test_py_wifi"])
-        self.assertTrue("Browser matrix passed (4/4)" in output.splitlines(), "missing matrix result")
+        self.assertEqual(output.splitlines().count("Browser matrix passed (4/4)"), 1, "matrix result count")
+
+
+def run_retry(stream=None):
+    """Run the complete ordered replay and publish success only after clean recovery."""
+    stream = stream or sys.stderr
+    names = unittest.TestLoader().getTestCaseNames(BrowserRetry)
+    if tuple(names) != CASES:
+        print("Unexpected Chromium retry case list", file=stream)
+        return 1
+    suite = unittest.TestSuite(BrowserRetry(name) for name in names)
+    result = unittest.TextTestRunner(verbosity=2, stream=stream).run(suite)
+    if not result.wasSuccessful() or result.testsRun != len(CASES) or result.skipped or result.expectedFailures:
+        print("Chromium retry replay failed or incomplete", file=stream)
+        return 1
+    print("Chromium retry replay passed (7/7), clean recovery passed (4/4)", file=stream)
+    return 0
 
 
 if __name__ == "__main__":
-    if tuple(unittest.defaultTestLoader.getTestCaseNames(BrowserRetry)) != CASES:
-        sys.exit("Unexpected Chromium retry case list")
-    result = unittest.main(verbosity=2, exit=False).result
-    if not result.wasSuccessful() or result.testsRun != len(CASES) or result.skipped or result.expectedFailures:
-        sys.exit("Chromium retry replay failed or incomplete")
-    print("Chromium retry replay passed (7/7), clean recovery passed (4/4)")
+    raise SystemExit(run_retry())
