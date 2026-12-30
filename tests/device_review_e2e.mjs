@@ -150,7 +150,7 @@ main().catch(error => {
   // Browser exceptions can contain document text, paths and network details.
   let reason = error.name === 'TimeoutError' ? 'timeout' : 'failed'
   if (error instanceof ReviewFailure) reason = error.message
-  else if (step === 'launch' && error.message.includes("Executable doesn't exist")) {
+  else if (step === 'launch' && /executable doesn't exist/i.test(error.message)) {
     reason = 'missing browser executable'
   } else if (step === 'launch' && /MachPortRendezvousServer.*Permission denied/i.test(error.message)) {
     reason = 'macOS Mach port denied. Use python3 -B tests/run_browser_e2e.py --build with local Docker'
