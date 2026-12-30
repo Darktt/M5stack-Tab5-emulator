@@ -1,6 +1,7 @@
 // Playwright UI scenarios for test_device_review_e2e.py. No raw request or page dumps.
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const { chromium, firefox, webkit } = createRequire(import.meta.url)('playwright')
 const options = JSON.parse(readFileSync(0, 'utf8'))
@@ -118,13 +119,40 @@ async function reviewFlow(a, b, short, reload, config, mark) {
   await done(short, read('run-1'))
 }
 
-async function main() {
+// Sanitized diagnostics only. Browser errors can contain paths and environment data.
+function launchReason(error) {
+  if (/executable doesn't exist|ENOENT/i.test(error.message)) return 'missing browser executable'
+  if (/MachPortRendezvousServer.*Permission denied/i.test(error.message)) {
+    return 'macOS Mach port denied. Use python3 -B tests/run_browser_e2e.py --build with local Docker'
+  }
+  if (/denied|not permitted|EACCES/i.test(error.message)) return 'browser launch permission denied'
+  if (error.name === 'TimeoutError') return 'timeout'
+  if (/closed|exited|crash|SIG[A-Z]+/.test(error.message)) return 'browser exited during launch'
+  return 'failed'
+}
+
+async function startBrowser() {
   const launch = { headless: true, timeout: 20000 }
   // The Linux test image provides its own native Chromium (including on ARM64).
   if (engine === 'chromium' && process.env.TAB5_CHROMIUM_PATH) {
     launch.executablePath = process.env.TAB5_CHROMIUM_PATH
   }
-  const browser = await ({ chromium, firefox, webkit })[engine].launch(launch)
+  const driver = { chromium, firefox, webkit }[engine]
+  try {
+    return await driver.launch(launch)
+  } catch (error) {
+    // Retry only the Linux system Chromium launch, before creating a context or touching the app.
+    const reason = launchReason(error)
+    if (process.platform !== 'linux' || !launch.executablePath ||
+        !['failed', 'browser exited during launch', 'timeout'].includes(reason)) throw error
+    console.warn(engine, language, link, 'launch', reason, 'retrying once')
+    await delay(500)
+    return driver.launch(launch)
+  }
+}
+
+async function main() {
+  const browser = await startBrowser()
   try {
     console.log(engine, browser.version(), language, link)
     markStep('load')
@@ -150,13 +178,7 @@ main().catch(error => {
   // Browser exceptions can contain document text, paths and network details.
   let reason = error.name === 'TimeoutError' ? 'timeout' : 'failed'
   if (error instanceof ReviewFailure) reason = error.message
-  else if (step === 'launch' && /executable doesn't exist/i.test(error.message)) {
-    reason = 'missing browser executable'
-  } else if (step === 'launch' && /MachPortRendezvousServer.*Permission denied/i.test(error.message)) {
-    reason = 'macOS Mach port denied. Use python3 -B tests/run_browser_e2e.py --build with local Docker'
-  } else if (step === 'launch' && /denied|not permitted/i.test(error.message)) {
-    reason = 'browser launch permission denied'
-  }
+  else if (step === 'launch') reason = launchReason(error)
   console.error(engine, language, link, step, reason)
   process.exitCode = 1
 })

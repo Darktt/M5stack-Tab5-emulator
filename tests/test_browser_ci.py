@@ -1,8 +1,13 @@
 """Check the standalone browser job's failure paths without Docker or a browser."""
 
 import io
+import os
+import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import run_browser_e2e as docker
@@ -68,6 +73,45 @@ class BrowserMatrixTests(unittest.TestCase):
         self.assertEqual(self.run_job(), 1)
         self.driver.side_effect = subprocess.TimeoutExpired("node", 150)
         self.assertEqual(self.run_job(), 1)
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js")
+class BrowserLaunchTests(unittest.TestCase):
+    def probe(self, fault, attempts, diagnostic):
+        # Resolve a stub beside a disposable driver copy, without loading real Playwright.
+        with tempfile.TemporaryDirectory() as folder:
+            driver = Path(folder) / browser.DRIVER.name
+            shutil.copyfile(browser.DRIVER, driver)
+            stub = driver.parent / "node_modules/playwright"
+            stub.mkdir(parents=True)
+            (stub / "index.js").write_text("""
+let attempts = 0
+exports.chromium = { async launch() {
+  console.log('attempt')
+  const fault = process.env.FAULT
+  if (++attempts === 1 || fault !== 'closed') throw new Error(fault + ' private-sentinel')
+  return {version: () => 'stub', close: async () => {},
+          newContext: async () => { throw new Error('private-sentinel') }}
+} }
+""", encoding="utf-8")
+            result = subprocess.run(
+                ["node", str(driver)], capture_output=True, text=True, timeout=10,
+                input='{"engine":"chromium","language":"cpp","link":"usb"}',
+                env=dict(os.environ, TAB5_CHROMIUM_PATH="/test/chromium", FAULT=fault))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.splitlines().count("attempt"), attempts)
+        self.assertEqual(result.stderr.count("retrying once"), attempts - 1)
+        self.assertIn(diagnostic, result.stderr)
+        self.assertNotIn("private-sentinel", result.stderr)
+
+    def test_configuration_errors_stop_immediately(self):
+        self.probe("ENOENT", 1, "launch missing browser executable")
+        self.probe("EACCES", 1, "launch browser launch permission denied")
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux system Chromium")
+    def test_only_launch_is_retried_once(self):
+        self.probe("closed", 2, "load failed")
+        self.probe("unknown", 2, "launch failed")
 
 
 class BrowserCleanupTests(unittest.TestCase):

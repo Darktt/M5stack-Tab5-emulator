@@ -16,7 +16,8 @@ def cli(*args, env=None):
     return subprocess.run(
         [sys.executable, "-B", "-m", "adapters.cli", *args],
         cwd=ROOT,
-        env=env,
+        # Match the pipe decoder even when Windows defaults to a legacy code page.
+        env=dict(os.environ if env is None else env, PYTHONIOENCODING="utf-8"),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -28,10 +29,10 @@ class CLIArgumentsTests(unittest.TestCase):
     def test_rejects_out_of_bounds_tap_before_starting_docker(self):
         result = cli(
             TOUCH / "main.py", "--png", "unused.png", "--tap", "1280", "0",
-            env=dict(os.environ, PATH=""),
+            env=dict(os.environ, PATH="", PYTHONIOENCODING="cp1252"),
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("Tap coordinates", result.stderr)
+        self.assertIn("Tap coordinates must be within 1280 × 720", result.stderr)
         self.assertEqual(result.stdout, "")
 
 
